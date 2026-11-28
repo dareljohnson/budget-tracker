@@ -66,10 +66,11 @@ GUIDE: tuple[HelpSection, ...] = (
             ),
             HelpTopic(
                 "Set up repeating bills",
-                "Open Bills → Add Bill. Choose the amount, how often it repeats, the account it is "
-                "paid from, and either an expense category or a card/loan account it pays. "
-                "Mark paid advances it to the next due date.",
-                ("bill", "recurring", "reminder", "due"),
+                "Open Bills → Add Bill. Choose the amount, how often it repeats (weekly, every 2 "
+                "weeks, monthly, twice a month or yearly), the account it is paid from, and either "
+                "an expense category or a card/loan account it pays. Mark paid advances it to the "
+                "next due date.",
+                ("bill", "recurring", "reminder", "due", "biweekly", "twice a month"),
             ),
             HelpTopic(
                 "Scan a receipt",
@@ -87,8 +88,9 @@ GUIDE: tuple[HelpSection, ...] = (
             HelpTopic(
                 "Review the Dashboard",
                 "The Dashboard shows net worth, this month's income and spending, the savings "
-                "rate, spending by category, upcoming bills, account balances and recent activity.",
-                ("dashboard", "overview", "net worth"),
+                "rate, spending by category, upcoming bills, account balances and recent activity. "
+                "The four summary cards stay pinned at the top while the rest of the page scrolls.",
+                ("dashboard", "overview", "net worth", "sticky", "scroll"),
             ),
         ),
     ),
@@ -135,6 +137,13 @@ GUIDE: tuple[HelpSection, ...] = (
                 "Liquid, Real estate and Other non-liquid. A house or car still counts in net "
                 "worth even though it cannot be spent quickly.",
                 ("liquid", "non-liquid", "forecast", "net worth"),
+            ),
+            HelpTopic(
+                "Summary cards and scrolling",
+                "Net Worth, Liquid Assets, Other Assets and Debts stay pinned above the account "
+                "grid. The grid scrolls underneath, so the totals remain visible while you move "
+                "through your accounts.",
+                ("summary", "sticky", "scroll", "net worth", "liquid assets"),
             ),
         ),
     ),
@@ -214,6 +223,15 @@ GUIDE: tuple[HelpSection, ...] = (
                 "account. Mark paid records the payment and advances the due date. Skip advances "
                 "without recording a payment.",
                 ("bill", "mark paid", "skip", "due date", "confirmation"),
+            ),
+            HelpTopic(
+                "Bill schedules",
+                "Repeats can be One time, Weekly, Every 2 weeks, Monthly, Twice a month or Yearly. "
+                "Twice a month asks for the second day of the month; the next due date must be one "
+                "of the two days. Monthly and yearly bills keep their day, clamped to the end of a "
+                "shorter month (for example the 31st becomes the 28th in February).",
+                ("biweekly", "semi-monthly", "semimonthly", "twice a month", "yearly", "schedule",
+                 "frequency", "every 2 weeks"),
             ),
             HelpTopic(
                 "Temporary reduced amount",

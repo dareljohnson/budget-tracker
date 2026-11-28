@@ -376,6 +376,40 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE accounts ADD COLUMN credit_limit_cents INTEGER;
     """,
+    # v20: biweekly and semi-monthly bills. SQLite cannot alter the frequency CHECK in
+    # place, so the table is rebuilt; semi-monthly bills also gain their second monthly day.
+    """
+    CREATE TABLE bills_new (
+        id                INTEGER PRIMARY KEY,
+        name              TEXT NOT NULL,
+        amount_cents      INTEGER NOT NULL CHECK (amount_cents >= 0),
+        frequency         TEXT NOT NULL CHECK (frequency IN ('once', 'weekly', 'biweekly', 'monthly', 'semimonthly', 'yearly')),
+        next_due          TEXT NOT NULL,
+        anchor_day        INTEGER NOT NULL CHECK (anchor_day BETWEEN 1 AND 31),
+        second_day        INTEGER CHECK (second_day BETWEEN 1 AND 31),
+        account_id        INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+        category_id       INTEGER REFERENCES categories(id) ON DELETE RESTRICT,
+        pay_to_account_id INTEGER REFERENCES accounts(id) ON DELETE RESTRICT,
+        active            INTEGER NOT NULL DEFAULT 1,
+        created_at        TEXT NOT NULL DEFAULT (datetime('now')),
+        amount_after_cents INTEGER,
+        reduced_until     TEXT,
+        CHECK ((category_id IS NULL) <> (pay_to_account_id IS NULL)),
+        CHECK (pay_to_account_id IS NULL OR pay_to_account_id <> account_id),
+        CHECK (category_id IS NULL OR amount_cents > 0)
+    );
+    INSERT INTO bills_new (
+        id, name, amount_cents, frequency, next_due, anchor_day, second_day, account_id,
+        category_id, pay_to_account_id, active, created_at, amount_after_cents, reduced_until
+    )
+    SELECT
+        id, name, amount_cents, frequency, next_due, anchor_day, NULL, account_id,
+        category_id, pay_to_account_id, active, created_at, amount_after_cents, reduced_until
+    FROM bills;
+    DROP TABLE bills;
+    ALTER TABLE bills_new RENAME TO bills;
+    CREATE INDEX ix_bills_next_due ON bills(next_due) WHERE active = 1;
+    """,
 ]
 
 FOREIGN_KEYS_OFF_MIGRATIONS = {8, 14}

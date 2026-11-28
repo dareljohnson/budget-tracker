@@ -25,7 +25,7 @@ from .transactions import TransactionEditor
 
 # Every account card gets the same height so the grid stays on a single rhythm.
 # Scaled with the text-size setting so larger text cannot clip the content.
-ACCOUNT_CARD_HEIGHT = 300
+ACCOUNT_CARD_HEIGHT = 360
 
 
 def _compact_percent(bps: int) -> str:
@@ -77,9 +77,10 @@ class AccountsView:
                 self.grid,
             ],
             spacing=GAP,
-            scroll=ft.ScrollMode.AUTO,
             expand=True,
         )
+        # Keep the summary cards pinned while the account grid scrolls.
+        self.control._pinned_count = 2
         ctx.on_data_changed(self.refresh)
         self.refresh()
 
@@ -316,7 +317,7 @@ class AccountsView:
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 )
             )
-        footer = ft.Row(actions, alignment=ft.MainAxisAlignment.END, spacing=4)
+        footer = ft.Row(actions, alignment=ft.MainAxisAlignment.END, spacing=4, wrap=True)
         return card(
             ft.Column(
                 [

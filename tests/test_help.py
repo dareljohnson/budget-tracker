@@ -109,6 +109,20 @@ class TestHelpGuide(unittest.TestCase):
         self.assertIn("Step by step", texts)
         self.assertIn("What updates automatically", texts)
 
+    def test_bill_schedule_topic_is_searchable(self):
+        self.view.search.value = "biweekly"
+        self.view.refresh()
+        texts = _texts(self.view.body.controls)
+        self.assertIn("Bill schedules", texts)
+        self.assertIn("Twice a month", " ".join(texts))
+
+    def test_sticky_summary_topics_are_searchable(self):
+        self.view.search.value = "sticky"
+        self.view.refresh()
+        texts = _texts(self.view.body.controls)
+        self.assertIn("Review the Dashboard", texts)
+        self.assertIn("Summary cards and scrolling", texts)
+
     def test_empty_search_restores_every_section(self):
         self.view.search.value = "zzzz-no-match"
         self.view.refresh()

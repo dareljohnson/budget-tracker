@@ -1592,7 +1592,7 @@ class Repository:
 
     # ---------- bills & reminders ----------
     _BILL_SELECT = (
-        "SELECT b.id, b.name, b.amount_cents, b.frequency, b.next_due, b.anchor_day, b.account_id, b.category_id, "
+        "SELECT b.id, b.name, b.amount_cents, b.frequency, b.next_due, b.anchor_day, b.second_day, b.account_id, b.category_id, "
         "b.pay_to_account_id, b.active, b.amount_after_cents, b.reduced_until, "
         "a.name AS account_name, c.name AS category_name, c.color AS category_color, "
         "c.icon AS category_icon, pa.name AS pay_to_account_name, pa.kind AS pay_to_account_kind "
@@ -1610,6 +1610,7 @@ class Repository:
             frequency=BillFrequency(row["frequency"]),
             next_due=date.fromisoformat(row["next_due"]),
             anchor_day=row["anchor_day"],
+            second_day=row["second_day"],
             account_id=row["account_id"],
             category_id=row["category_id"],
             pay_to_account_id=row["pay_to_account_id"],
@@ -1640,6 +1641,14 @@ class Repository:
             raise RepositoryError("Bill name is required")
         if bill.amount_cents < 0:
             raise RepositoryError("Amount cannot be negative")
+        if bill.frequency is BillFrequency.SEMIMONTHLY:
+            first = bill.anchor_day or bill.next_due.day
+            if bill.second_day is None or not 1 <= bill.second_day <= 31:
+                raise RepositoryError("Choose a second day of the month for a twice-monthly bill")
+            if bill.second_day == first:
+                raise RepositoryError("The two monthly days must be different")
+        else:
+            bill.second_day = None
         if (bill.reduced_until is None) != (bill.amount_after_cents is None):
             raise RepositoryError("Set both the reduced-period end date and the later amount")
         if bill.amount_after_cents is not None and bill.amount_after_cents <= 0:
@@ -1671,6 +1680,7 @@ class Repository:
             bill.frequency.value,
             bill.next_due.isoformat(),
             bill.anchor_day,
+            bill.second_day,
             bill.account_id,
             bill.category_id,
             bill.pay_to_account_id,
@@ -1683,9 +1693,9 @@ class Repository:
         self._validate_bill(bill)
         with self.conn:
             cur = self.conn.execute(
-                "INSERT INTO bills (name, amount_cents, frequency, next_due, anchor_day, account_id, category_id, "
+                "INSERT INTO bills (name, amount_cents, frequency, next_due, anchor_day, second_day, account_id, category_id, "
                 "pay_to_account_id, active, amount_after_cents, reduced_until) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 self._bill_params(bill),
             )
         bill.id = cur.lastrowid
@@ -1697,7 +1707,7 @@ class Repository:
         self._validate_bill(bill)
         with self.conn:
             self.conn.execute(
-                "UPDATE bills SET name = ?, amount_cents = ?, frequency = ?, next_due = ?, anchor_day = ?, "
+                "UPDATE bills SET name = ?, amount_cents = ?, frequency = ?, next_due = ?, anchor_day = ?, second_day = ?, "
                 "account_id = ?, category_id = ?, pay_to_account_id = ?, active = ?, "
                 "amount_after_cents = ?, reduced_until = ? WHERE id = ?",
                 (*self._bill_params(bill), bill.id),
@@ -1770,7 +1780,7 @@ class Repository:
             raise RepositoryError("This bill is no longer active")
         paid_account = account_id or bill.account_id
         confirmation = (confirmation_number or "").strip() or None
-        following = next_due_date(bill.next_due, bill.frequency, bill.anchor_day or bill.next_due.day)
+        following = next_due_date(bill.next_due, bill.frequency, bill.anchor_day or bill.next_due.day, bill.second_day)
         if existing_transaction_id is not None:
             existing = self.get_transaction(existing_transaction_id)
             if existing is None or not self._bill_matches(bill, existing, paid_account, paid_on, amount_cents):
@@ -1851,7 +1861,7 @@ class Repository:
             (debt for debt in self.list_debts() if debt.account_id == bill.pay_to_account_id),
             None,
         )
-        following = next_due_date(bill.next_due, bill.frequency, bill.anchor_day or bill.next_due.day)
+        following = next_due_date(bill.next_due, bill.frequency, bill.anchor_day or bill.next_due.day, bill.second_day)
         rows: list[Transaction] = []
         if principal_cents:
             rows.append(Transaction(
@@ -1919,7 +1929,7 @@ class Repository:
         bill = self.get_bill(bill_id)
         if bill is None:
             return
-        following = next_due_date(bill.next_due, bill.frequency, bill.anchor_day or bill.next_due.day)
+        following = next_due_date(bill.next_due, bill.frequency, bill.anchor_day or bill.next_due.day, bill.second_day)
         with self.conn:
             if following is None:
                 self.conn.execute("UPDATE bills SET active = 0 WHERE id = ?", (bill_id,))

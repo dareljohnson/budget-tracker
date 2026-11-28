@@ -20,7 +20,14 @@ from .xlsx import Cell, Sheet, Style, write_workbook
 
 H = Style.HEADER
 TX = "Transactions"
-PER_YEAR = {BillFrequency.ONCE: 0, BillFrequency.WEEKLY: 52, BillFrequency.MONTHLY: 12, BillFrequency.YEARLY: 1}
+PER_YEAR = {
+    BillFrequency.ONCE: 0,
+    BillFrequency.WEEKLY: 52,
+    BillFrequency.BIWEEKLY: 26,
+    BillFrequency.MONTHLY: 12,
+    BillFrequency.SEMIMONTHLY: 24,
+    BillFrequency.YEARLY: 1,
+}
 WARNING_RATIO = 0.8
 REMINDER_CELL = "Lookups!$H$2"
 

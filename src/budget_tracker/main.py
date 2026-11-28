@@ -168,14 +168,18 @@ def _pinned_page(control: ft.Control) -> ft.Control:
     """Pin a view's page header and let everything below it scroll.
 
     Every view's control is a Column whose first child is its ``page_header``. Splitting that
-    Column keeps the title and its actions fixed while the body scrolls beneath them.
+    Column keeps the title and its actions fixed while the body scrolls beneath them. A view can
+    set ``_pinned_count`` to pin more than the header, such as the Dashboard or Accounts summary
+    cards, while the rest of its body still scrolls.
     """
     if not isinstance(control, ft.Column) or len(control.controls) < 2:
         return control
-    header, *body = control.controls
+    pinned_count = max(1, min(len(control.controls) - 1, int(getattr(control, "_pinned_count", 1))))
+    pinned = control.controls[:pinned_count]
+    body = control.controls[pinned_count:]
     return ft.Column(
         [
-            header,
+            *pinned,
             ft.Column(
                 body,
                 spacing=control.spacing,

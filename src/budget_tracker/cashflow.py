@@ -483,17 +483,23 @@ def _bill_dates(bill: Bill, today: date, end: date) -> list[date]:
     if due < today:
         # One occurrence at today for the overdue amount, then normal future recurrence.
         dates.append(today)
-        due = _advance_past(due, bill.frequency, anchor, today)
+        due = _advance_past(due, bill.frequency, anchor, today, bill.second_day)
     while due is not None and due <= end:
         dates.append(due)
-        due = next_due_date(due, bill.frequency, anchor)
+        due = next_due_date(due, bill.frequency, anchor, bill.second_day)
     return dates
 
 
-def _advance_past(current: date, frequency: BillFrequency, anchor: int, today: date) -> date | None:
-    candidate = next_due_date(current, frequency, anchor)
+def _advance_past(
+    current: date,
+    frequency: BillFrequency,
+    anchor: int,
+    today: date,
+    second_day: int | None = None,
+) -> date | None:
+    candidate = next_due_date(current, frequency, anchor, second_day)
     while candidate is not None and candidate <= today:
-        candidate = next_due_date(candidate, frequency, anchor)
+        candidate = next_due_date(candidate, frequency, anchor, second_day)
     return candidate
 
 

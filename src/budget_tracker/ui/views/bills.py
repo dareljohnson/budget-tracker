@@ -49,7 +49,9 @@ def monthly_equivalent(bill: Bill, today: date | None = None) -> int:
         amount = bill.amount_after_cents
     return {
         BillFrequency.WEEKLY: round(amount * 52 / 12),
+        BillFrequency.BIWEEKLY: round(amount * 26 / 12),
         BillFrequency.MONTHLY: amount,
+        BillFrequency.SEMIMONTHLY: amount * 2,
         BillFrequency.YEARLY: round(amount / 12),
     }.get(bill.frequency, 0)
 
@@ -152,6 +154,10 @@ class BillsView:
             detail = f"{payment_kind}  •  {bill.account_name} → {bill.pay_to_account_name}"
         else:
             detail = f"{bill.category_name}  •  from {bill.account_name}"
+        frequency_label = bill.frequency.label
+        if bill.frequency is BillFrequency.SEMIMONTHLY and bill.second_day:
+            first = bill.anchor_day or bill.next_due.day
+            frequency_label += f" ({first} & {bill.second_day})"
         if bill.amount_cents:
             amount = format_money(self.ctx.repo.amount_due(bill, bill.next_due))
             if bill.reduced_until is not None and bill.amount_after_cents is not None:
@@ -194,7 +200,7 @@ class BillsView:
                     ft.Column(
                         [
                             ft.Text(bill.name, size=fs(15), weight=ft.FontWeight.W_600),
-                            ft.Text(f"{bill.frequency.label}  •  {detail}", size=fs(13), color=ft.Colors.ON_SURFACE_VARIANT),
+                            ft.Text(f"{frequency_label}  •  {detail}", size=fs(13), color=ft.Colors.ON_SURFACE_VARIANT),
                         ],
                         spacing=2,
                         expand=True,
@@ -745,8 +751,17 @@ class BillEditor:
             value=(bill.frequency if bill else BillFrequency.MONTHLY).value,
             options=[ft.DropdownOption(key=f.value, text=f.label) for f in BillFrequency],
             expand=True,
+            on_select=self._frequency_changed,
         )
         self.next_due = date_field(ctx.page, "Next due date", bill.next_due if bill else date.today())
+        self.second_day = ft.TextField(
+            label="Second day of month (1–31)",
+            hint_text="e.g. 15 for the 1st and 15th",
+            value=str(bill.second_day) if bill and bill.second_day else "",
+            keyboard_type=ft.KeyboardType.NUMBER,
+            visible=(bill is not None and bill.frequency is BillFrequency.SEMIMONTHLY),
+            on_submit=self._save,
+        )
         self.account = ft.Dropdown(
             label="Pay from",
             options=account_options,
@@ -781,6 +796,7 @@ class BillEditor:
                         ft.Row([self.amount, self.frequency], spacing=12),
                         ft.Row([self.reduced_until, self.amount_after], spacing=12),
                         self.next_due,
+                        self.second_day,
                         self.payment_row,
                     ],
                     spacing=14,
@@ -815,10 +831,16 @@ class BillEditor:
         self.kind = e.control.selected[0]
         self._apply_kind()
 
+    def _frequency_changed(self, e: ft.Event[ft.Dropdown]) -> None:
+        self.second_day.visible = e.control.value == BillFrequency.SEMIMONTHLY.value
+        self.second_day.error = None
+        if self.dialog.parent is not None:
+            self.dialog.update()
+
     def _save(self, _: ft.Event) -> None:
         is_card = self.kind == CARD_KIND
         valid = True
-        for field in (self.name, self.amount, self.next_due, self.reduced_until, self.amount_after):
+        for field in (self.name, self.amount, self.next_due, self.second_day, self.reduced_until, self.amount_after):
             field.error = None
         for dropdown in (self.account, self.category, self.pay_to):
             dropdown.error_text = None
@@ -833,11 +855,30 @@ class BillEditor:
         except ValueError as exc:
             self.amount.error = str(exc)
             valid = False
+        next_due: date | None = None
         try:
             next_due = parse_date(self.next_due.value)
         except ValueError as exc:
             self.next_due.error = str(exc)
             valid = False
+        frequency = BillFrequency(self.frequency.value)
+        second_day = None
+        if frequency is BillFrequency.SEMIMONTHLY:
+            second_text = (self.second_day.value or "").strip()
+            if not second_text:
+                self.second_day.error = "Choose the other day of the month"
+                valid = False
+            else:
+                try:
+                    second_day = int(second_text)
+                except ValueError:
+                    second_day = 0
+                if not 1 <= second_day <= 31:
+                    self.second_day.error = "Enter a day from 1 to 31"
+                    valid = False
+                elif next_due is not None and second_day == next_due.day:
+                    self.second_day.error = "The two days must be different"
+                    valid = False
         reduced_until = None
         amount_after = None
         reduced_text = (self.reduced_until.value or "").strip()
@@ -881,12 +922,13 @@ class BillEditor:
             id=self.bill.id if self.bill else None,
             name=name,
             amount_cents=amount,
-            frequency=BillFrequency(self.frequency.value),
+            frequency=frequency,
             next_due=next_due,
             account_id=int(self.account.value),
             category_id=None if is_card else int(self.category.value),
             pay_to_account_id=int(self.pay_to.value) if is_card else None,
             anchor_day=self.bill.anchor_day if keep_anchor else None,
+            second_day=second_day,
             active=self.bill.active if self.bill else True,
             amount_after_cents=amount_after,
             reduced_until=reduced_until,

@@ -709,6 +709,56 @@ class TestEditors(unittest.TestCase):
         alert.actions[-1].on_click(None)
         self.assertEqual((opened, self.page.open_dialogs), ([True], []))
 
+    def test_bill_editor_offers_biweekly_and_semimonthly_schedules(self):
+        from budget_tracker.ui.views.bills import BillEditor, monthly_equivalent
+
+        editor = BillEditor(self.ctx, None)
+        keys = [option.key for option in editor.frequency.options]
+        self.assertIn(BillFrequency.BIWEEKLY.value, keys)
+        self.assertIn(BillFrequency.SEMIMONTHLY.value, keys)
+        self.assertFalse(editor.second_day.visible)
+
+        editor.frequency.value = BillFrequency.SEMIMONTHLY.value
+        editor._frequency_changed(_event(value=BillFrequency.SEMIMONTHLY.value))
+        self.assertTrue(editor.second_day.visible)
+        editor.name.value = "Rent twice"
+        editor.amount.value = "1000"
+        editor.next_due.value = "2026-11-01"
+        editor.second_day.value = "15"
+        editor.category.value = str(
+            self.repo.list_categories(TransactionType.EXPENSE)[0].id
+        )
+        editor._save(None)
+
+        bill = next(b for b in self.repo.list_bills() if b.name == "Rent twice")
+        self.assertEqual(
+            (bill.frequency, bill.anchor_day, bill.second_day),
+            (BillFrequency.SEMIMONTHLY, 1, 15),
+        )
+        self.assertEqual(monthly_equivalent(bill), 200_000)
+        biweekly = Bill(
+            "Gym", 10_000, BillFrequency.BIWEEKLY, date(2026, 11, 1),
+            self.accts["Checking"].id, category_id=bill.category_id,
+        )
+        self.assertEqual(monthly_equivalent(biweekly), round(10_000 * 26 / 12))
+
+    def test_bill_editor_requires_a_distinct_semimonthly_day(self):
+        from budget_tracker.ui.views.bills import BillEditor
+
+        editor = BillEditor(self.ctx, None)
+        editor.name.value = "Rent twice"
+        editor.amount.value = "1000"
+        editor.frequency.value = BillFrequency.SEMIMONTHLY.value
+        editor.next_due.value = "2026-11-01"
+        editor.second_day.value = "1"
+        editor.category.value = str(
+            self.repo.list_categories(TransactionType.EXPENSE)[0].id
+        )
+        with unittest.mock.patch.object(type(editor.dialog), "update"):
+            editor._save(None)
+        self.assertEqual(editor.second_day.error, "The two days must be different")
+        self.assertFalse(self.repo.list_bills())
+
     def test_bill_editor_preserves_inactive_state(self):
         from budget_tracker.ui.views.bills import BillEditor
         self.repo.add_bill(Bill(
@@ -723,6 +773,19 @@ class TestEditors(unittest.TestCase):
         editor.name.value = "Gym (renamed)"
         editor._save(None)
         self.assertFalse(self.repo.get_bill(bill.id).active)
+
+    def test_dashboard_keeps_kpis_pinned_above_the_scrolling_body(self):
+        from budget_tracker.main import _pinned_page
+        from budget_tracker.ui.views.dashboard import DashboardView
+
+        view = DashboardView(self.ctx)
+        self.assertEqual(view.control._pinned_count, 2)
+        page = _pinned_page(view.control)
+        self.assertIs(page.controls[1], view.kpis)
+        self.assertEqual(page.controls[2].scroll, ft.ScrollMode.AUTO)
+        self.assertEqual(page.controls[2].controls, [view.body])
+        self.assertTrue(view.kpis.controls)
+        self.assertTrue(view.body.controls)
 
     def test_dashboard_breakdown_survives_zero_net_spending(self):
         from budget_tracker.ui.views.dashboard import DashboardView
@@ -898,6 +961,14 @@ class TestEditors(unittest.TestCase):
             self.assertIsInstance(body, ft.Column)
             self.assertTrue(spacer.expand)
             self.assertEqual(footer.alignment, ft.MainAxisAlignment.END)
+            self.assertTrue(footer.wrap)
+        from budget_tracker.main import _pinned_page
+
+        self.assertEqual(view.control._pinned_count, 2)
+        page = _pinned_page(view.control)
+        self.assertIs(page.controls[1], view.stats)
+        self.assertEqual(page.controls[2].scroll, ft.ScrollMode.AUTO)
+        self.assertEqual(page.controls[2].controls, [view.grid])
 
     def test_account_editor_saves_apr_loan_type_and_promo(self):
         from budget_tracker.models import AccountKind, LoanType

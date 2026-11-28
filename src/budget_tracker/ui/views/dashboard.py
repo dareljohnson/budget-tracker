@@ -33,23 +33,26 @@ class DashboardView:
         self.ctx = ctx
         self.on_view_bills = on_view_bills
         self.month_selector = MonthSelector(ctx.service.current_month(), lambda _: self.refresh())
+        self.kpis = ft.ResponsiveRow(spacing=GAP, run_spacing=GAP)
         self.body = ft.Column(spacing=GAP)
+        # The header and the four KPI cards stay pinned while the rest scrolls.
         self.control = ft.Column(
             [
                 page_header("Dashboard", "Your financial overview at a glance", [self.month_selector.control]),
+                self.kpis,
                 self.body,
             ],
             spacing=GAP + 8,
-            scroll=ft.ScrollMode.AUTO,
             expand=True,
         )
+        self.control._pinned_count = 2
         ctx.on_data_changed(self.refresh)
         self.refresh()
 
     def refresh(self) -> None:
         data = self.ctx.service.dashboard(self.month_selector.month)
+        self.kpis.controls = self._kpis(data).controls
         self.body.controls = [
-            self._kpis(data),
             ft.ResponsiveRow(
                 [
                     card(self._breakdown(data.expense_by_category), col={"xs": 12, "lg": 6}, height=CHART_CARD_HEIGHT),

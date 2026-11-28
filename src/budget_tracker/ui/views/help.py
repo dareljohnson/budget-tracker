@@ -174,6 +174,13 @@ GUIDE: tuple[HelpSection, ...] = (
                 "corrections.",
                 ("edit", "delete", "adjustment"),
             ),
+            HelpTopic(
+                "Search and filters",
+                "The Transactions search and the Type, Account, Category and Month filters stay "
+                "pinned above the scrolling list. Search matches the description, category or "
+                "account text.",
+                ("search", "filter", "sticky", "description", "account", "month"),
+            ),
         ),
     ),
     HelpSection(
@@ -759,9 +766,10 @@ class HelpView:
                 self.body,
             ],
             spacing=GAP,
-            scroll=ft.ScrollMode.AUTO,
             expand=True,
         )
+        # Keep the guide search visible while the topics scroll.
+        self.control._pinned_count = 3
         self.refresh()
 
     def _search_changed(self, _: ft.Event | None = None) -> None:

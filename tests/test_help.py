@@ -56,6 +56,15 @@ class TestHelpGuide(unittest.TestCase):
             self.assertIn(section, texts)
         self.assertIn("Scan with your phone", texts)
 
+    def test_help_search_stays_pinned_above_the_scrolling_topics(self):
+        from budget_tracker.main import _pinned_page
+
+        page = _pinned_page(self.view.control)
+        self.assertEqual(self.view.control._pinned_count, 3)
+        self.assertIs(page.controls[2], self.view.search)
+        self.assertEqual(page.controls[3].scroll, ft.ScrollMode.AUTO)
+        self.assertEqual(page.controls[3].controls, [self.view.body])
+
     def test_search_filters_to_matching_topics(self):
         self.view.search.value = "firewall"
         self.view.refresh()
@@ -131,6 +140,7 @@ class TestHelpGuide(unittest.TestCase):
         self.view.refresh()
         texts = _texts(self.view.body.controls)
         self.assertIn("Add and pay a bill", texts)
+        self.assertIn("Search and filters", texts)
 
     def test_empty_search_restores_every_section(self):
         self.view.search.value = "zzzz-no-match"

@@ -666,6 +666,17 @@ class TestEditors(unittest.TestCase):
         ]
         self.assertEqual(payment.confirmation_number, "CONF-4471")
 
+    def test_transactions_search_and_filters_are_pinned(self):
+        from budget_tracker.main import _pinned_page
+        from budget_tracker.ui.views.transactions import TransactionsView
+
+        view = TransactionsView(self.ctx)
+        self.assertEqual(view.control._pinned_count, 2)
+        page = _pinned_page(view.control)
+        self.assertIs(page.controls[1], view.control.controls[1])
+        self.assertEqual(page.controls[2].scroll, ft.ScrollMode.AUTO)
+        self.assertEqual(page.controls[2].controls, [view.control.controls[2]])
+
     def test_transaction_subtitle_shows_the_confirmation_number(self):
         from budget_tracker.ui.components import _transaction_subtitle
 

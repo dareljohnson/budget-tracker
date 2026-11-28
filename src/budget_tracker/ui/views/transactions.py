@@ -112,9 +112,10 @@ class TransactionsView:
                 card(ft.Column([self.list_column, ft.Divider(height=1), self.footer], spacing=12), padding=12),
             ],
             spacing=GAP,
-            scroll=ft.ScrollMode.AUTO,
             expand=True,
         )
+        # Keep the search and filters visible while the transaction list scrolls.
+        self.control._pinned_count = 2
         ctx.on_data_changed(self.refresh)
         self.refresh()
 

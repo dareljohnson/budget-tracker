@@ -127,7 +127,6 @@ class YearView:
         self.control = ft.Column(
             [self._header, self.body],
             spacing=GAP,
-            scroll=ft.ScrollMode.AUTO,
             expand=True,
         )
         ctx.on_data_changed(self.refresh)
@@ -145,6 +144,7 @@ class YearView:
         self.mode = "cash" if value == "cash" else "year"
         if self.mode == "cash":
             self.year.visible = False
+            self.body._sticky_first = False
             self.body.controls = [self.cash_panel.control]
             self.cash_panel.refresh()
             self.ctx.page.update()
@@ -154,6 +154,7 @@ class YearView:
     def refresh(self) -> None:
         if self.mode == "cash":
             self.year.visible = False
+            self.body._sticky_first = False
             self.body.controls = [self.cash_panel.control]
             # Only the visible panel is rebuilt; while the yearly table is shown, a data change
             # must not run the forecast and Pillow chart for an unmounted panel.
@@ -162,6 +163,7 @@ class YearView:
             return
         self.year.visible = True
         overview = self.ctx.service.year_overview(int(self.year.value), through=date.today())
+        self.body._sticky_first = overview.has_data
         if not overview.has_data:
             self.body.controls = [
                 card(

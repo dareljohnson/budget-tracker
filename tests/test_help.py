@@ -122,6 +122,15 @@ class TestHelpGuide(unittest.TestCase):
         texts = _texts(self.view.body.controls)
         self.assertIn("Review the Dashboard", texts)
         self.assertIn("Summary cards and scrolling", texts)
+        self.assertIn("Add and pay a bill", texts)
+        self.assertIn("Budgets", texts)
+        self.assertIn("Year view", texts)
+
+    def test_bill_search_is_documented(self):
+        self.view.search.value = "search"
+        self.view.refresh()
+        texts = _texts(self.view.body.controls)
+        self.assertIn("Add and pay a bill", texts)
 
     def test_empty_search_restores_every_section(self):
         self.view.search.value = "zzzz-no-match"

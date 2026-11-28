@@ -174,6 +174,28 @@ def _pinned_page(control: ft.Control) -> ft.Control:
     """
     if not isinstance(control, ft.Column) or len(control.controls) < 2:
         return control
+    body_column = control.controls[1]
+    if (
+        len(control.controls) == 2
+        and isinstance(body_column, ft.Column)
+        and getattr(body_column, "_sticky_first", False)
+        and body_column.controls
+    ):
+        sticky, *rest = body_column.controls
+        return ft.Column(
+            [
+                control.controls[0],
+                sticky,
+                ft.Column(
+                    rest,
+                    spacing=body_column.spacing,
+                    expand=True,
+                    scroll=ft.ScrollMode.AUTO,
+                ),
+            ],
+            spacing=control.spacing,
+            expand=True,
+        )
     pinned_count = max(1, min(len(control.controls) - 1, int(getattr(control, "_pinned_count", 1))))
     pinned = control.controls[:pinned_count]
     body = control.controls[pinned_count:]

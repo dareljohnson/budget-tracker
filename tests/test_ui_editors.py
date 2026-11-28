@@ -759,6 +759,47 @@ class TestEditors(unittest.TestCase):
         self.assertEqual(editor.second_day.error, "The two days must be different")
         self.assertFalse(self.repo.list_bills())
 
+    def test_bills_search_filters_and_stays_pinned(self):
+        from budget_tracker.ui.views.bills import BillsView
+
+        category = self.repo.list_categories(TransactionType.EXPENSE)[0]
+        for name, cents in (("Rent", 100_000), ("Gym", 4_000)):
+            self.repo.add_bill(Bill(
+                name, cents, BillFrequency.MONTHLY, date.today(),
+                account_id=self.accts["Checking"].id, category_id=category.id,
+            ))
+        view = BillsView(self.ctx)
+        self.assertEqual(view.control._pinned_count, 3)
+
+        view.search.value = "gym"
+        view._search_changed()
+        texts = self._texts(view.list)
+        self.assertIn("Gym", texts)
+        self.assertNotIn("Rent", texts)
+
+        view.search.value = "zzzz"
+        view._search_changed()
+        self.assertIn("No matching bills", self._texts(view.list))
+
+        view._clear_search()
+        texts = self._texts(view.list)
+        self.assertIn("Gym", texts)
+        self.assertIn("Rent", texts)
+
+    def test_budgets_summary_is_pinned(self):
+        from budget_tracker.main import _pinned_page
+        from budget_tracker.models import Budget
+        from budget_tracker.ui.views.budgets import BudgetsView
+
+        category = self.repo.list_categories(TransactionType.EXPENSE)[0]
+        self.repo.set_budget(Budget(category.id, self.ctx.service.current_month(), 50_000))
+        view = BudgetsView(self.ctx)
+        self.assertEqual(view.control._pinned_count, 2)
+        page = _pinned_page(view.control)
+        self.assertIs(page.controls[1], view.summary)
+        self.assertEqual(page.controls[2].scroll, ft.ScrollMode.AUTO)
+        self.assertEqual(page.controls[2].controls, [view.grid])
+
     def test_bill_editor_preserves_inactive_state(self):
         from budget_tracker.ui.views.bills import BillEditor
         self.repo.add_bill(Bill(
@@ -1108,6 +1149,27 @@ class TestEditors(unittest.TestCase):
 
         self.assertEqual(shell.BUDGETS_INDEX, 8)
         self.assertEqual(shell.NAV_ITEMS[shell.BUDGETS_INDEX][0], "Budgets")
+
+    def test_year_view_keeps_summary_tiles_pinned(self):
+        from budget_tracker.main import _pinned_page
+        from budget_tracker.models import Budget, Transaction, TransactionType
+        from budget_tracker.ui.views.year import YearView
+
+        groceries = next(
+            category for category in self.repo.list_categories(TransactionType.EXPENSE)
+            if category.name == "Groceries"
+        )
+        month = self.ctx.service.current_month()
+        self.repo.set_budget(Budget(groceries.id, month, 50_000))
+        self.repo.add_transaction(Transaction(
+            60_000, TransactionType.EXPENSE, groceries.id, date.today(),
+            "Groceries", account_id=self.accts["Checking"].id,
+        ))
+        view = YearView(self.ctx)
+        self.assertTrue(view.body._sticky_first)
+        page = _pinned_page(view.control)
+        self.assertIs(page.controls[1], view.body.controls[0])
+        self.assertEqual(page.controls[2].controls, view.body.controls[1:])
 
     def test_year_view_accepts_a_budgets_callback(self):
         from budget_tracker.ui.views.year import YearView

@@ -221,8 +221,11 @@ GUIDE: tuple[HelpSection, ...] = (
                 "Bills → Add Bill. Choose the amount, repeat frequency and pay-from account. A "
                 "regular bill uses an expense category; a card or loan payment uses a target "
                 "account. Mark paid records the payment and advances the due date. Skip advances "
-                "without recording a payment.",
-                ("bill", "mark paid", "skip", "due date", "confirmation"),
+                "without recording a payment. The search box filters the list by name, category, "
+                "account, frequency or amount; the totals and search stay pinned while the list "
+                "scrolls.",
+                ("bill", "mark paid", "skip", "due date", "confirmation", "search", "filter",
+                 "sticky"),
             ),
             HelpTopic(
                 "Bill schedules",
@@ -516,8 +519,9 @@ GUIDE: tuple[HelpSection, ...] = (
             HelpTopic(
                 "Budgets",
                 "Budgets → Add budget sets a monthly limit for an expense category. The card "
-                "shows spent, remaining and status. Refunds reduce spending in their category.",
-                ("budget", "limit", "spent", "remaining"),
+                "shows spent, remaining and status. Refunds reduce spending in their category. "
+                "The Overall budget card stays pinned above the category grid while it scrolls.",
+                ("budget", "limit", "spent", "remaining", "overall", "sticky"),
             ),
             HelpTopic(
                 "Categories and rules",
@@ -536,8 +540,9 @@ GUIDE: tuple[HelpSection, ...] = (
             HelpTopic(
                 "Year view",
                 "Year shows monthly budget versus actual spending, year-to-date totals, the same "
-                "period last year, and a run-rate year-end projection.",
-                ("year", "ytd", "projection", "comparison"),
+                "period last year, and a run-rate year-end projection. The four summary tiles stay "
+                "pinned above the scrolling detail.",
+                ("year", "ytd", "projection", "comparison", "sticky"),
             ),
             HelpTopic(
                 "Cash-flow forecast",

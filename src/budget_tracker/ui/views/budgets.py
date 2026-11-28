@@ -36,9 +36,10 @@ class BudgetsView:
                 self.grid,
             ],
             spacing=GAP,
-            scroll=ft.ScrollMode.AUTO,
             expand=True,
         )
+        # The header and overall budget card stay pinned while the category grid scrolls.
+        self.control._pinned_count = 2
         ctx.on_data_changed(self.refresh)
         self.refresh()
 

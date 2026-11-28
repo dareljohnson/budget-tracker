@@ -85,6 +85,14 @@ class BillsView:
             on_select=self._reminder_changed,
         )
         self.stats = ft.ResponsiveRow(spacing=GAP, run_spacing=GAP)
+        self.search = ft.TextField(
+            hint_text="Search bills by name, category, account or amount",
+            prefix_icon=ft.Icons.SEARCH,
+            dense=True,
+            expand=True,
+            on_change=lambda _: self._search_changed(),
+        )
+        self.search_row = ft.Row([self.search], spacing=GAP)
         self.list = ft.Column(spacing=0)
         self.control = ft.Column(
             [
@@ -102,18 +110,22 @@ class BillsView:
                     ],
                 ),
                 self.stats,
+                self.search_row,
                 card(self.list, padding=8),
             ],
             spacing=GAP,
-            scroll=ft.ScrollMode.AUTO,
             expand=True,
         )
+        # Header, totals and search stay visible while the bill list scrolls.
+        self.control._pinned_count = 3
         ctx.on_data_changed(self.refresh)
         self.refresh()
 
     def refresh(self) -> None:
         today = date.today()
         bills = self.ctx.repo.list_bills()
+        query = (self.search.value or "").strip().casefold()
+        visible = [b for b in bills if not query or self._bill_matches(b, query)]
         due = {d.bill.id: d for d in self.ctx.service.due_bills(today)}
         overdue = [d for d in due.values() if d.status == "overdue"]
         upcoming = [d for d in due.values() if d.status != "overdue"]
@@ -141,12 +153,50 @@ class BillsView:
                 )
             ]
             return
+        if not visible:
+            self.list.controls = [
+                empty_state(
+                    ft.Icons.SEARCH_OFF,
+                    "No matching bills",
+                    f"No bill matches “{(self.search.value or '').strip()}”.",
+                    ft.TextButton(content="Clear search", on_click=lambda _: self._clear_search()),
+                )
+            ]
+            return
         rows: list[ft.Control] = []
-        for i, bill in enumerate(bills):
+        for i, bill in enumerate(visible):
             if i:
                 rows.append(ft.Divider(height=1, color=ft.Colors.OUTLINE_VARIANT))
             rows.append(self._row(bill, due.get(bill.id), today))
         self.list.controls = rows
+
+    @staticmethod
+    def _bill_matches(bill: Bill, query: str) -> bool:
+        searchable = " ".join(
+            str(value)
+            for value in (
+                bill.name,
+                bill.category_name,
+                bill.account_name,
+                bill.pay_to_account_name,
+                bill.frequency.label,
+                format_money(bill.amount_cents),
+                f"{bill.amount_cents / 100:.2f}",
+                bill.next_due.isoformat(),
+                bill.second_day,
+            )
+            if value is not None
+        )
+        return query in searchable.casefold()
+
+    def _search_changed(self) -> None:
+        self.refresh()
+        self.ctx.page.update()
+
+    def _clear_search(self) -> None:
+        self.search.value = ""
+        self.refresh()
+        self.ctx.page.update()
 
     def _row(self, bill: Bill, due: DueBill | None, today: date) -> ft.Container:
         if bill.is_card_payment:

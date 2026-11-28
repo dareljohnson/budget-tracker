@@ -83,7 +83,7 @@ def category_avatar(icon: str | None, color: str | None, size: int = 40) -> ft.C
     )
 
 
-STAT_CARD_HEIGHT = 125
+STAT_CARD_HEIGHT = 150
 
 
 def stat_card(title: str, value: str, icon: ft.IconData, color: str, caption: str = "") -> ft.Container:
@@ -93,17 +93,40 @@ def stat_card(title: str, value: str, icon: ft.IconData, color: str, caption: st
             [
                 ft.Column(
                     [
-                        ft.Text(title, size=fs(13), color=ft.Colors.ON_SURFACE_VARIANT, weight=ft.FontWeight.W_500),
-                        ft.Text(value, size=fs(24), weight=ft.FontWeight.BOLD),
-                        ft.Text(caption, size=fs(13), color=ft.Colors.ON_SURFACE_VARIANT, visible=bool(caption)),
+                        ft.Text(
+                            title,
+                            size=fs(13),
+                            color=ft.Colors.ON_SURFACE_VARIANT,
+                            weight=ft.FontWeight.W_500,
+                            max_lines=1,
+                            overflow=ft.TextOverflow.ELLIPSIS,
+                        ),
+                        ft.Text(
+                            value,
+                            size=fs(24),
+                            weight=ft.FontWeight.BOLD,
+                            max_lines=1,
+                            no_wrap=True,
+                            overflow=ft.TextOverflow.ELLIPSIS,
+                            tooltip=value,
+                        ),
+                        ft.Text(
+                            caption,
+                            size=fs(13),
+                            color=ft.Colors.ON_SURFACE_VARIANT,
+                            visible=bool(caption),
+                            max_lines=2,
+                            overflow=ft.TextOverflow.ELLIPSIS,
+                            tooltip=caption,
+                        ),
                     ],
                     spacing=4,
                     expand=True,
                 ),
                 ft.Container(
                     content=ft.Icon(icon, color=color, size=fs(26)),
-                    width=52,
-                    height=52,
+                    width=48,
+                    height=48,
                     border_radius=14,
                     bgcolor=ft.Colors.with_opacity(0.12, color),
                     alignment=ft.Alignment.CENTER,

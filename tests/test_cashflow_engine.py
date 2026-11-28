@@ -63,6 +63,7 @@ def bill(
     next_due=TODAY,
     account_id=CHECKING.id,
     anchor_day=None,
+    second_day=None,
     pay_to_account_id=None,
     active=True,
 ):
@@ -73,6 +74,7 @@ def bill(
         next_due=next_due,
         account_id=account_id,
         anchor_day=anchor_day if anchor_day is not None else next_due.day,
+        second_day=second_day,
         pay_to_account_id=pay_to_account_id,
         active=active,
     )
@@ -259,6 +261,29 @@ class TestForecastBasics(unittest.TestCase):
         self.assertEqual(result.at_90, 10_000)
         self.assertEqual(result.lowest_cents, 10_000)
         self.assertEqual(result.lowest_date, date(2027, 1, 14))
+
+    def test_biweekly_bill_recurs_every_two_weeks(self):
+        b = bill(frequency=BillFrequency.BIWEEKLY, next_due=TODAY, anchor_day=14)
+        result = run(bills=[ForecastBill(b, 10_000)], horizon_days=30)
+
+        self.assertEqual(
+            [event.date for event in result.events],
+            [TODAY, date(2026, 11, 28), date(2026, 12, 12)],
+        )
+
+    def test_semimonthly_bill_uses_both_days(self):
+        b = bill(
+            frequency=BillFrequency.SEMIMONTHLY,
+            next_due=TODAY,
+            anchor_day=14,
+            second_day=28,
+        )
+        result = run(bills=[ForecastBill(b, 10_000)], horizon_days=46)
+
+        self.assertEqual(
+            [event.date for event in result.events],
+            [TODAY, date(2026, 11, 28), date(2026, 12, 14), date(2026, 12, 28)],
+        )
 
     def test_overdue_bill_collapses_to_today_once(self):
         b = bill(amount_cents=10_000, next_due=date(2026, 10, 1), anchor_day=1)

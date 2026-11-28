@@ -66,6 +66,35 @@ class TestSchema(RepoTestCase):
         self.assertEqual(schema_version(conn), len(MIGRATIONS))
         conn.close()
 
+    def test_v20_rebuilds_bills_and_preserves_existing_rows(self):
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        for version, script in enumerate(MIGRATIONS[:19], start=1):
+            conn.executescript(f"BEGIN;{script}PRAGMA user_version = {version};COMMIT;")
+        account_id = conn.execute("SELECT id FROM accounts LIMIT 1").fetchone()[0]
+        conn.execute("INSERT OR IGNORE INTO categories (name, type) VALUES ('Rent', 'expense')")
+        category_id = conn.execute("SELECT id FROM categories WHERE name = 'Rent'").fetchone()[0]
+        conn.execute(
+            "INSERT INTO bills (name, amount_cents, frequency, next_due, anchor_day, account_id, category_id) "
+            "VALUES ('Rent', 1000, 'monthly', '2026-11-01', 1, ?, ?)",
+            (account_id, category_id),
+        )
+        conn.commit()
+
+        migrate(conn)
+        self.assertEqual(schema_version(conn), 20)
+        [row] = conn.execute("SELECT name, frequency, second_day FROM bills").fetchall()
+        self.assertEqual((row["name"], row["frequency"], row["second_day"]), ("Rent", "monthly", None))
+
+        repo = Repository(conn)
+        repo.add_bill(Bill(
+            "Gym", 1000, BillFrequency.BIWEEKLY, date(2026, 11, 1),
+            account_id=account_id, category_id=category_id,
+        ))
+        gym = next(b for b in repo.list_bills() if b.name == "Gym")
+        self.assertEqual(gym.frequency, BillFrequency.BIWEEKLY)
+        conn.close()
+
     def test_v13_adds_liquid_defaults_to_existing_accounts(self):
         conn = sqlite3.connect(":memory:")
         conn.row_factory = sqlite3.Row
@@ -309,7 +338,64 @@ class TestBillsAndReminders(RepoTestCase):
         self.assertEqual(next_due_date(date(2026, 12, 15), BillFrequency.MONTHLY, 15), date(2027, 1, 15))
         self.assertEqual(next_due_date(date(2024, 2, 29), BillFrequency.YEARLY, 29), date(2025, 2, 28))
         self.assertEqual(next_due_date(date(2026, 3, 1), BillFrequency.WEEKLY, 1), date(2026, 3, 8))
+        self.assertEqual(next_due_date(date(2026, 3, 1), BillFrequency.BIWEEKLY, 1), date(2026, 3, 15))
         self.assertIsNone(next_due_date(date(2026, 3, 1), BillFrequency.ONCE, 1))
+
+    def test_next_due_date_uses_both_semimonthly_days(self):
+        self.assertEqual(
+            next_due_date(date(2026, 1, 1), BillFrequency.SEMIMONTHLY, 1, 15),
+            date(2026, 1, 15),
+        )
+        self.assertEqual(
+            next_due_date(date(2026, 1, 15), BillFrequency.SEMIMONTHLY, 1, 15),
+            date(2026, 2, 1),
+        )
+        self.assertEqual(
+            next_due_date(date(2026, 1, 20), BillFrequency.SEMIMONTHLY, 1, 15),
+            date(2026, 2, 1),
+        )
+        self.assertEqual(
+            next_due_date(date(2026, 1, 31), BillFrequency.SEMIMONTHLY, 31, 15),
+            date(2026, 2, 15),
+        )
+        self.assertEqual(
+            next_due_date(date(2026, 2, 28), BillFrequency.SEMIMONTHLY, 31, 15),
+            date(2026, 3, 15),
+        )
+        self.assertEqual(
+            next_due_date(date(2026, 2, 28), BillFrequency.SEMIMONTHLY, 1, 31),
+            date(2026, 3, 1),
+        )
+
+    def test_semimonthly_bill_round_trip_and_rolls_forward(self):
+        bill = self.bill(
+            "Rent twice",
+            due=date(2026, 1, 1),
+            freq=BillFrequency.SEMIMONTHLY,
+            second_day=15,
+        )
+        saved = self.repo.get_bill(bill.id)
+        self.assertEqual((saved.anchor_day, saved.second_day), (1, 15))
+
+        self.repo.mark_bill_paid(bill.id, paid_on=date(2026, 1, 1), amount_cents=150000)
+        self.assertEqual(self.repo.get_bill(bill.id).next_due, date(2026, 1, 15))
+        self.repo.mark_bill_paid(bill.id, paid_on=date(2026, 1, 15), amount_cents=150000)
+        self.assertEqual(self.repo.get_bill(bill.id).next_due, date(2026, 2, 1))
+
+    def test_semimonthly_bill_requires_a_distinct_second_day(self):
+        with self.assertRaises(RepositoryError):
+            self.bill(
+                "Rent twice",
+                due=date(2026, 1, 1),
+                freq=BillFrequency.SEMIMONTHLY,
+            )
+        with self.assertRaises(RepositoryError):
+            self.bill(
+                "Rent twice",
+                due=date(2026, 1, 1),
+                freq=BillFrequency.SEMIMONTHLY,
+                second_day=1,
+            )
 
     def test_due_bills_window_and_status(self):
         self.bill("Rent", due=date(2026, 3, 9))

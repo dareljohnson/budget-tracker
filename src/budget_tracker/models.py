@@ -407,25 +407,58 @@ class DailySpend:
 class BillFrequency(StrEnum):
     ONCE = "once"
     WEEKLY = "weekly"
+    BIWEEKLY = "biweekly"
     MONTHLY = "monthly"
+    SEMIMONTHLY = "semimonthly"
     YEARLY = "yearly"
 
     @property
     def label(self) -> str:
-        return {"once": "One time"}.get(self.value, self.value.title())
+        return {
+            BillFrequency.ONCE: "One time",
+            BillFrequency.BIWEEKLY: "Every 2 weeks",
+            BillFrequency.SEMIMONTHLY: "Twice a month",
+        }.get(self, self.value.title())
 
 
-def next_due_date(current: date, frequency: BillFrequency, anchor_day: int) -> date | None:
-    """The due date after ``current``. Monthly/yearly bills keep their day (e.g. the 31st), clamped to month end."""
+def _month_date(year: int, month: int, day: int) -> date:
+    return date(year, month, min(day, calendar.monthrange(year, month)[1]))
+
+
+def next_due_date(
+    current: date,
+    frequency: BillFrequency,
+    anchor_day: int,
+    second_day: int | None = None,
+) -> date | None:
+    """The due date after ``current``.
+
+    Monthly/yearly bills keep their day (e.g. the 31st), clamped to month end.
+    Semimonthly bills use ``anchor_day`` and ``second_day`` as the two monthly dates.
+    """
     if frequency is BillFrequency.ONCE:
         return None
     if frequency is BillFrequency.WEEKLY:
         return current + timedelta(weeks=1)
+    if frequency is BillFrequency.BIWEEKLY:
+        return current + timedelta(weeks=2)
+    if frequency is BillFrequency.SEMIMONTHLY:
+        second = second_day if second_day is not None else anchor_day + 15
+        first_day, last_day = sorted((anchor_day, second))
+        first_this = _month_date(current.year, current.month, first_day)
+        second_this = _month_date(current.year, current.month, last_day)
+        if current < first_this:
+            return first_this
+        if current < second_this:
+            return second_this
+        index = current.year * 12 + current.month
+        year, month = divmod(index, 12)
+        return _month_date(year, month + 1, first_day)
     months = 1 if frequency is BillFrequency.MONTHLY else 12
     index = current.year * 12 + current.month - 1 + months
     year, month = divmod(index, 12)
     month += 1
-    return date(year, month, min(anchor_day, calendar.monthrange(year, month)[1]))
+    return _month_date(year, month, anchor_day)
 
 
 @dataclass(slots=True)
@@ -438,6 +471,7 @@ class Bill:
     category_id: int | None = None  # set for regular bills (paid as an expense)
     pay_to_account_id: int | None = None  # set for card payments (paid as a transfer)
     anchor_day: int | None = None
+    second_day: int | None = None  # second monthly day for a semi-monthly bill
     active: bool = True
     id: int | None = None
     account_name: str | None = None

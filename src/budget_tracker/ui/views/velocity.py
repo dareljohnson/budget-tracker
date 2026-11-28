@@ -527,7 +527,7 @@ class VelocityPanel:
         )
         chart = ft.Container(
             height=VELOCITY_CHART_HEIGHT,
-            width=self._chart_width(),
+            expand=True,
             image=ft.DecorationImage(src=self._png_source(png), fit=ft.BoxFit.CONTAIN),
             content=self._hover_overlay(target_values, line_values, keys),
         )

@@ -115,6 +115,15 @@ class ReportsViewTest(unittest.TestCase):
         self.assertEqual(len(self.view.kind_switch.segments), len(ReportKind))
         self.assertFalse(self.view.export_button.disabled)
 
+    def test_report_type_and_period_bar_is_pinned(self) -> None:
+        from budget_tracker.main import _pinned_page
+
+        self.assertEqual(self.view.control._pinned_count, 2)
+        page = _pinned_page(self.view.control)
+        self.assertIs(page.controls[1], self.view.control.controls[1])
+        self.assertEqual(page.controls[2].scroll, ft.ScrollMode.AUTO)
+        self.assertEqual(page.controls[2].controls, [self.view.control.controls[2]])
+
     def test_switching_reports_updates_the_period_control_and_info(self) -> None:
         self.view._switch_kind(SimpleNamespace(control=SimpleNamespace(selected={"year"})))
         self.assertEqual(self.view.kind, ReportKind.YEAR)

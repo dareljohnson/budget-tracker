@@ -23,9 +23,8 @@ from .minimum_payments import MinimumPaymentDialog, minimum_status_chip
 from .reconcile import BalanceCheckDialog
 from .transactions import TransactionEditor
 
-# Every account card gets the same height so the grid stays on a single rhythm.
-# Scaled with the text-size setting so larger text cannot clip the content.
-ACCOUNT_CARD_HEIGHT = 400
+# Cards size to their content. A shared fixed height left large empty areas on
+# simple accounts and still risked clipping the detail-heavy credit cards.
 
 
 def _compact_percent(bps: int) -> str:
@@ -56,8 +55,7 @@ class AccountsView:
     def __init__(self, ctx: AppContext) -> None:
         self.ctx = ctx
         self.stats = ft.ResponsiveRow(spacing=GAP, run_spacing=GAP)
-        # ResponsiveRow treats STRETCH like START when its rows wrap, so equal card
-        # heights come from ACCOUNT_CARD_HEIGHT on each card instead.
+        # Cards keep their own content height; the row aligns them at the top.
         self.grid = ft.ResponsiveRow(spacing=GAP, run_spacing=GAP)
         self.control = ft.Column(
             [
@@ -381,19 +379,10 @@ class AccountsView:
         footer = ft.Row(actions, alignment=ft.MainAxisAlignment.END, spacing=4, wrap=True)
         return card(
             ft.Column(
-                [
-                    header,
-                    ft.Column(body, spacing=12),
-                    # Fixed height plus a flexible spacer pins the actions to the bottom
-                    # while keeping the name and balance aligned across every card.
-                    ft.Container(expand=True),
-                    footer,
-                ],
+                [header, ft.Column(body, spacing=12), footer],
                 spacing=12,
-                expand=True,
             ),
             col={"xs": 12, "md": 6, "xl": 4},
-            height=fs(ACCOUNT_CARD_HEIGHT),
         )
 
     def _pay_card(self, balance: AccountBalance) -> None:

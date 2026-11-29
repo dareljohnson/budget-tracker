@@ -996,22 +996,21 @@ class TestEditors(unittest.TestCase):
             format_money(sum(b.balance_cents for b in self.repo.account_balances())),
         )
 
-    def test_accounts_grid_uses_uniform_card_heights(self):
+    def test_accounts_grid_cards_size_to_their_content(self):
         from budget_tracker.ui.components import STAT_CARD_HEIGHT
         from budget_tracker.ui.theme import fs
-        from budget_tracker.ui.views.accounts import ACCOUNT_CARD_HEIGHT, AccountsView
+        from budget_tracker.ui.views.accounts import AccountsView
 
         view = AccountsView(self.ctx)
         cards = view.grid.controls
         self.assertTrue(cards)
-        self.assertEqual({card.height for card in cards}, {fs(ACCOUNT_CARD_HEIGHT)})
+        self.assertEqual({card.height for card in cards}, {None})
         self.assertEqual(
             {card.height for card in view.stats.controls}, {fs(STAT_CARD_HEIGHT)}
         )
         for card in cards:
-            _header, body, spacer, footer = card.content.controls
+            _header, body, footer = card.content.controls
             self.assertIsInstance(body, ft.Column)
-            self.assertTrue(spacer.expand)
             self.assertEqual(footer.alignment, ft.MainAxisAlignment.END)
             self.assertTrue(footer.wrap)
         from budget_tracker.main import _pinned_page

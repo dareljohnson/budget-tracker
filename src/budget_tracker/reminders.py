@@ -20,7 +20,7 @@ from .db import connect
 from .formatting import format_money
 from .models import DueBill
 from .repository import Repository
-from .services import BudgetService
+from .services import BudgetService, StatementReminder
 from .sms import SmsError, send_due_sms, send_velocity_sms
 
 log = logging.getLogger(__name__)
@@ -52,6 +52,38 @@ def reminder_message(due: list[DueBill]) -> tuple[str, str] | None:
     if len(due) > 4:
         lines.append(f"+{len(due) - 4} more")
     return title, "\n".join(lines)
+
+
+def statement_message(reminders: list[StatementReminder]) -> tuple[str, str] | None:
+    """Build a (title, body) notification for approaching card statements."""
+    if not reminders:
+        return None
+    title = f"{len(reminders)} card statement{'s' if len(reminders) != 1 else ''} approaching"
+    lines = []
+    for reminder in reminders[:4]:
+        when = "today" if reminder.days_until == 0 else (
+            f"in {reminder.days_until} day{'s' if reminder.days_until != 1 else ''}"
+        )
+        line = f"{reminder.account_name}: statement {reminder.statement_date:%b %d} ({when})"
+        if reminder.utilization is not None:
+            line += f" - {reminder.utilization:.0%} used"
+        lines.append(line)
+    if len(reminders) > 4:
+        lines.append(f"+{len(reminders) - 4} more")
+    return title, "\n".join(lines)
+
+
+def check_statement_reminders(
+    repo: Repository,
+    *,
+    today: date | None = None,
+    notifier: Callable[[str, str], None] | None = None,
+) -> list[StatementReminder]:
+    """Notify when a credit-card statement closes today or within the reminder window."""
+    reminders = BudgetService(repo).statement_reminders(today=today)
+    if message := statement_message(reminders):
+        (notifier or show_windows_toast)(*message)
+    return reminders
 
 
 def show_windows_toast(title: str, body: str) -> None:
@@ -153,6 +185,14 @@ def main(argv: list[str] | None = None) -> int:
             )
         except SmsError as exc:
             log.error("Could not send the PLOC reminder text: %s", exc)
+        try:
+            check_statement_reminders(
+                repo,
+                today=None if args.print else date.today(),
+                notifier=notifier,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            log.error("Could not show the card statement notification: %s", exc)
     finally:
         repo.close()
     if not due:

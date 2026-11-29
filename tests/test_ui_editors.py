@@ -1062,6 +1062,72 @@ class TestEditors(unittest.TestCase):
         account = next(a for a in self.repo.list_accounts() if a.name == "Personal LOC")
         self.assertEqual(account.credit_limit_cents, 1_200_000)
 
+    def test_account_editor_saves_statement_day_and_grace(self):
+        from budget_tracker.models import AccountKind
+        from budget_tracker.ui.views.accounts import AccountEditor
+
+        editor = AccountEditor(self.ctx, None)
+        editor.name.value = "Visa"
+        editor.kind = AccountKind.CREDIT_CARD
+        editor.kind_dropdown.value = AccountKind.CREDIT_CARD.value
+        editor._render()
+        self.assertTrue(editor.card_terms_block.visible)
+        editor.statement_day.value = "15"
+        editor.grace_period.value = "21"
+        editor._save(None)
+
+        card = next(a for a in self.repo.list_accounts() if a.name == "Visa")
+        self.assertEqual((card.statement_day, card.grace_period_days), (15, 21))
+
+    def test_accounts_card_shows_statement_and_credit_utilization(self):
+        from budget_tracker.models import Account, AccountKind
+        from budget_tracker.ui.views.accounts import AccountsView
+
+        today = date.today()
+        self.repo.add_account(Account(
+            "Visa",
+            AccountKind.CREDIT_CARD,
+            opening_balance_cents=-50_000,
+            credit_limit_cents=100_000,
+            statement_day=today.day,
+            grace_period_days=21,
+        ))
+        texts = self._texts(AccountsView(self.ctx).grid)
+        self.assertTrue(any("Statement closes" in text and "today" in text for text in texts))
+        self.assertIn("Utilization", texts)
+        self.assertIn("50%", texts)
+
+    def test_statement_reminders_and_startup_alert(self):
+        from budget_tracker.main import show_statement_alert
+        from budget_tracker.models import Account, AccountKind
+
+        today = date.today()
+        self.repo.add_account(Account(
+            "Visa",
+            AccountKind.CREDIT_CARD,
+            opening_balance_cents=-50_000,
+            credit_limit_cents=100_000,
+            statement_day=today.day,
+            grace_period_days=21,
+        ))
+        [reminder] = self.ctx.service.statement_reminders(today=today)
+        self.assertEqual((reminder.account_name, reminder.days_until), ("Visa", 0))
+        self.assertEqual(reminder.due_date, today + timedelta(days=21))
+        self.assertAlmostEqual(reminder.utilization or 0, 0.5)
+
+        from budget_tracker.reminders import check_statement_reminders
+
+        messages: list[tuple[str, str]] = []
+        check_statement_reminders(self.repo, today=today, notifier=lambda title, body: messages.append((title, body)))
+        self.assertEqual(len(messages), 1)
+        self.assertIn("Visa", messages[0][1])
+
+        self.assertTrue(show_statement_alert(self.ctx, lambda: None))
+        [dialog] = self.page.open_dialogs
+        self.assertEqual(dialog.title.value, "Card statements")
+        dialog.actions[0].on_click(None)
+        self.assertEqual(self.page.open_dialogs, [])
+
     def test_accounts_card_shows_loc_limit_and_available_credit(self):
         from budget_tracker.models import Account, AccountKind, LoanType
         from budget_tracker.ui.views.accounts import AccountsView

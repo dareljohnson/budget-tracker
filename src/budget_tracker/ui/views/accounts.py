@@ -25,7 +25,7 @@ from .transactions import TransactionEditor
 
 # Every account card gets the same height so the grid stays on a single rhythm.
 # Scaled with the text-size setting so larger text cannot clip the content.
-ACCOUNT_CARD_HEIGHT = 360
+ACCOUNT_CARD_HEIGHT = 400
 
 
 def _compact_percent(bps: int) -> str:
@@ -101,11 +101,20 @@ class AccountsView:
             for b in balances
             if b.account.kind.is_liability and b.balance_cents < 0
         )
+        credit_cards = [
+            b for b in balances
+            if b.account.kind is AccountKind.CREDIT_CARD and b.account.credit_limit_cents
+        ]
+        card_limit = sum(b.account.credit_limit_cents or 0 for b in credit_cards)
+        card_owed = sum(b.owed_cents for b in credit_cards)
+        debt_caption = "Credit card and loan balances owed"
+        if card_limit:
+            debt_caption = f"Credit utilization {card_owed / card_limit:.0%} · card and loan debt"
         self.stats.controls = [
             stat_card("Net Worth", format_money(net_worth), ft.Icons.ACCOUNT_BALANCE_WALLET, SEED_COLOR, "Assets minus debts"),
             stat_card("Liquid Assets", format_money(liquid_assets), ft.Icons.PAYMENTS, INCOME_COLOR, "Checking, savings and cash"),
             stat_card("Other Assets", format_money(other_assets), ft.Icons.ACCOUNT_BALANCE, SEED_COLOR, "Investments, vehicles and other"),
-            stat_card("Debts", format_money(debts), ft.Icons.CREDIT_CARD, EXPENSE_COLOR, "Credit card and loan balances owed"),
+            stat_card("Debts", format_money(debts), ft.Icons.CREDIT_CARD, EXPENSE_COLOR, debt_caption),
         ]
         for control in self.stats.controls:
             control.col = {"xs": 12, "sm": 6, "xl": 3}
@@ -123,6 +132,7 @@ class AccountsView:
 
     def _account_card(self, balance: AccountBalance) -> ft.Container:
         account = balance.account
+        today = date.today()
         usage = self.ctx.repo.account_usage(account.id)
         transactions = self.ctx.repo.transaction_count(account.id)
         linked_debts = self.ctx.repo.debt_usage(account.id)
@@ -237,6 +247,25 @@ class AccountsView:
                     rate += f" • {account.loan_type.label}"
                 color = ft.Colors.ON_SURFACE_VARIANT
             body.append(ft.Text(rate, size=fs(12), color=color))
+            statement = account.next_statement_date(today)
+            if statement is not None:
+                days = (statement - today).days
+                when = "today" if days == 0 else f"in {days} day{'s' if days != 1 else ''}"
+                statement_text = f"Statement closes {statement:%b %d} ({when})"
+                due = account.statement_due_date(today)
+                if due is not None:
+                    statement_text += f" · Payment due ~{due:%b %d}"
+                if account.grace_period_days is not None:
+                    statement_text += f" · {account.grace_period_days}-day grace"
+                body.append(ft.Text(
+                    statement_text,
+                    size=fs(12),
+                    color=WARNING_COLOR if days <= self.ctx.repo.reminder_days() else ft.Colors.ON_SURFACE_VARIANT,
+                    tooltip=(
+                        "Statement date is the monthly closing day; the payment due date is estimated "
+                        "from the grace period."
+                    ),
+                ))
             if account.credit_limit_cents:
                 available = max(0, account.credit_limit_cents - balance.owed_cents)
                 available_text = f"Available {format_money(available)}"
@@ -259,6 +288,38 @@ class AccountsView:
                     spacing=12,
                     wrap=True,
                 ))
+                utilization = account.credit_utilization(balance.owed_cents)
+                if utilization is not None:
+                    if utilization < 0.30:
+                        utilization_color = INCOME_COLOR
+                    elif utilization < 0.50:
+                        utilization_color = WARNING_COLOR
+                    else:
+                        utilization_color = EXPENSE_COLOR
+                    body.append(ft.Column(
+                        [
+                            ft.Row(
+                                [
+                                    ft.Text("Utilization", size=fs(12), color=ft.Colors.ON_SURFACE_VARIANT),
+                                    ft.Text(
+                                        f"{utilization:.0%}",
+                                        size=fs(12),
+                                        weight=ft.FontWeight.W_600,
+                                        color=utilization_color,
+                                    ),
+                                ],
+                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            ),
+                            ft.ProgressBar(
+                                value=min(utilization, 1.0),
+                                color=utilization_color,
+                                bgcolor=ft.Colors.with_opacity(0.15, utilization_color),
+                                bar_height=7,
+                                border_radius=4,
+                            ),
+                        ],
+                        spacing=4,
+                    ))
         if is_real_estate:
             property_debt = self.ctx.repo.debt_for_property(account.id)
             if property_debt is not None:
@@ -430,8 +491,28 @@ class AccountEditor:
             ),
             on_submit=self._save,
         )
+        self.statement_day = ft.TextField(
+            label="Statement day of month (1–31, optional)",
+            hint_text="e.g. 28 for a statement that closes on the 28th",
+            tooltip="The day each month the card statement closes. The card shows the next statement date.",
+            value=str(account.statement_day) if account and account.statement_day else "",
+            keyboard_type=ft.KeyboardType.NUMBER,
+            on_submit=self._save,
+        )
+        self.grace_period = ft.TextField(
+            label="Grace period (days, optional)",
+            hint_text="e.g. 21",
+            tooltip="Days after the statement closes until the payment is due. The card shows an estimated due date.",
+            value=str(account.grace_period_days) if account and account.grace_period_days is not None else "",
+            keyboard_type=ft.KeyboardType.NUMBER,
+            on_submit=self._save,
+        )
         self.liability_block = ft.Column(
             [self.apr, self.credit_limit, self.loan_type, self.promo_apr, self.promo_end],
+            spacing=12,
+        )
+        self.card_terms_block = ft.Column(
+            [self.statement_day, self.grace_period],
             spacing=12,
         )
         self.liquid = account.liquid if account is not None else self.kind.default_liquid
@@ -485,6 +566,7 @@ class AccountEditor:
                         ft.Row([self.preview, ft.Column([self.name], expand=True)], spacing=GAP, vertical_alignment=ft.CrossAxisAlignment.START),
                         self.kind_dropdown,
                         self.liability_block,
+                        self.card_terms_block,
                         self.liquid_block,
                         self.number_last4,
                         self.storage_location,
@@ -532,6 +614,7 @@ class AccountEditor:
         self.liquid_block.visible = not self.kind.is_liability
         self.liquid_switch.value = bool(self.liquid)
         self.liability_block.visible = self.kind.is_liability
+        self.card_terms_block.visible = self.kind is AccountKind.CREDIT_CARD
         self.storage_location.visible = self.kind is AccountKind.CASH
         promo = (
             self.kind.is_liability
@@ -598,6 +681,8 @@ class AccountEditor:
         self.promo_end.error = None
         self.loan_type.error_text = None
         self.credit_limit.error = None
+        self.statement_day.error = None
+        self.grace_period.error = None
         if not name:
             self.name.error = "Name is required"
             valid = False
@@ -614,6 +699,8 @@ class AccountEditor:
         promo_apr_bps = None
         promo_end_date = None
         credit_limit = None
+        statement_day = None
+        grace_period = None
         if self.kind.is_liability:
             credit_text = (self.credit_limit.value or "").strip()
             if credit_text:
@@ -657,6 +744,28 @@ class AccountEditor:
                     except ValueError as exc:
                         self.promo_end.error = str(exc)
                         valid = False
+        if self.kind is AccountKind.CREDIT_CARD:
+            statement_text = (self.statement_day.value or "").strip()
+            if statement_text:
+                try:
+                    statement_day = int(statement_text)
+                except ValueError:
+                    statement_day = 0
+                if not 1 <= statement_day <= 31:
+                    self.statement_day.error = "Enter a day from 1 to 31"
+                    valid = False
+            grace_text = (self.grace_period.value or "").strip()
+            if grace_text:
+                try:
+                    grace_period = int(grace_text)
+                except ValueError:
+                    grace_period = -1
+                if not 0 <= grace_period <= 60:
+                    self.grace_period.error = "Enter 0 to 60 days"
+                    valid = False
+                elif statement_day is None:
+                    self.grace_period.error = "Enter a statement day first"
+                    valid = False
         if not valid:
             self._refresh_dialog()
             return
@@ -676,6 +785,8 @@ class AccountEditor:
             promo_end_date=promo_end_date,
             storage_location=(self.storage_location.value or "").strip() or None,
             credit_limit_cents=credit_limit,
+            statement_day=statement_day,
+            grace_period_days=grace_period,
         )
         try:
             if account.id:

@@ -410,6 +410,12 @@ MIGRATIONS: list[str] = [
     ALTER TABLE bills_new RENAME TO bills;
     CREATE INDEX ix_bills_next_due ON bills(next_due) WHERE active = 1;
     """,
+    # v21: credit-card statement close day and grace period, for statement reminders and
+    # payoff-timing context. Statement values apply only to credit-card accounts.
+    """
+    ALTER TABLE accounts ADD COLUMN statement_day INTEGER;
+    ALTER TABLE accounts ADD COLUMN grace_period_days INTEGER;
+    """,
 ]
 
 FOREIGN_KEYS_OFF_MIGRATIONS = {8, 14}

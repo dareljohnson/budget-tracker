@@ -124,6 +124,16 @@ GUIDE: tuple[HelpSection, ...] = (
                  "credit limit", "available credit"),
             ),
             HelpTopic(
+                "Statements, grace periods and utilization",
+                "A credit card can record its statement closing day and grace period. The account "
+                "card shows the next statement date, an estimated payment due date, and utilization "
+                "against the credit limit. The Debts summary shows overall card utilization. When a "
+                "statement closes within the Bills reminder window, the app shows an alert at "
+                "startup and the scheduled reminder can send a notification.",
+                ("statement", "statement date", "grace period", "due date", "utilization",
+                 "credit utilization", "alert"),
+            ),
+            HelpTopic(
                 "Real estate and mortgages",
                 "A Real Estate account's balance is the property's market value. The mortgage is "
                 "a separate Loan account liability, and the mortgage debt can be linked to the "

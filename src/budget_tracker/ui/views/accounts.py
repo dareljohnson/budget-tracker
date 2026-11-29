@@ -130,7 +130,7 @@ class AccountsView:
             if not group:
                 continue
             col = (
-                {"xs": 12, "md": 8, "xl": 5}
+                {"xs": 12, "md": 8, "xl": 6}
                 if len(group) == 1
                 else (
                     {"xs": 12, "md": 6}

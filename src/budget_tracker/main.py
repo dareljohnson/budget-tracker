@@ -196,6 +196,14 @@ def _pinned_page(control: ft.Control) -> ft.Control:
             spacing=control.spacing,
             expand=True,
         )
+    if getattr(control, "_pinned_body", False):
+        # The view manages its own scrolling body, e.g. a fixed report-details panel
+        # beside a scrollable preview.
+        return ft.Column(
+            list(control.controls),
+            spacing=control.spacing,
+            expand=True,
+        )
     pinned_count = max(1, min(len(control.controls) - 1, int(getattr(control, "_pinned_count", 1))))
     pinned = control.controls[:pinned_count]
     body = control.controls[pinned_count:]

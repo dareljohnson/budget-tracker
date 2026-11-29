@@ -121,8 +121,9 @@ class ReportsViewTest(unittest.TestCase):
         self.assertEqual(self.view.control._pinned_count, 2)
         page = _pinned_page(self.view.control)
         self.assertIs(page.controls[1], self.view.control.controls[1])
-        self.assertEqual(page.controls[2].scroll, ft.ScrollMode.AUTO)
-        self.assertEqual(page.controls[2].controls, [self.view.control.controls[2]])
+        self.assertIs(page.controls[2], self.view.workspace)
+        self.assertEqual(self.view.workspace.controls[0].scroll, ft.ScrollMode.AUTO)
+        self.assertIs(self.view.workspace.controls[1].content, self.view.info_card)
 
     def test_switching_reports_updates_the_period_control_and_info(self) -> None:
         self.view._switch_kind(SimpleNamespace(control=SimpleNamespace(selected={"year"})))

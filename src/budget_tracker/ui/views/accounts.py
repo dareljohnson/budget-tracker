@@ -16,16 +16,15 @@ from ...formatting import (
 )
 from ...models import Account, AccountBalance, AccountKind, LoanType, TransactionType
 from ...repository import RepositoryError
-from ..components import account_avatar, balance_text, card, confirm_dialog, empty_state, page_header, stat_card
+from ..components import account_avatar, balance_text, card, confirm_dialog, empty_state, page_header, section_title, stat_card
 from ..context import AppContext
 from ..theme import EXPENSE_COLOR, GAP, INCOME_COLOR, PALETTE, SEED_COLOR, WARNING_COLOR, fs
 from .minimum_payments import MinimumPaymentDialog, minimum_status_chip
 from .reconcile import BalanceCheckDialog
 from .transactions import TransactionEditor
 
-# Every account card gets the same height so the grid stays on a single rhythm.
-# Scaled with the text-size setting so larger text cannot clip the content.
-ACCOUNT_CARD_HEIGHT = 400
+# Cards size to their content. A shared fixed height left large empty areas on
+# simple accounts and still risked clipping the detail-heavy credit cards.
 
 
 def _compact_percent(bps: int) -> str:
@@ -56,9 +55,9 @@ class AccountsView:
     def __init__(self, ctx: AppContext) -> None:
         self.ctx = ctx
         self.stats = ft.ResponsiveRow(spacing=GAP, run_spacing=GAP)
-        # ResponsiveRow treats STRETCH like START when its rows wrap, so equal card
-        # heights come from ACCOUNT_CARD_HEIGHT on each card instead.
-        self.grid = ft.ResponsiveRow(spacing=GAP, run_spacing=GAP)
+        # Accounts are grouped by type; each section has its own top-aligned card grid.
+        self.grid = ft.Column(spacing=GAP)
+        self.cards: list[ft.Container] = []
         self.control = ft.Column(
             [
                 page_header(
@@ -118,7 +117,39 @@ class AccountsView:
         ]
         for control in self.stats.controls:
             control.col = {"xs": 12, "sm": 6, "xl": 3}
-        self.grid.controls = [self._account_card(b) for b in balances] or [
+        self.cards = []
+        groups = (
+            ("Cash and bank", (AccountKind.CHECKING, AccountKind.SAVINGS, AccountKind.CASH)),
+            ("Credit cards", (AccountKind.CREDIT_CARD,)),
+            ("Loans", (AccountKind.LOAN,)),
+            ("Property and other", (AccountKind.REAL_ESTATE, AccountKind.OTHER)),
+        )
+        sections: list[ft.Control] = []
+        for title, kinds in groups:
+            group = [b for b in balances if b.account.kind in kinds]
+            if not group:
+                continue
+            col = (
+                {"xs": 12, "md": 8, "xl": 6}
+                if len(group) == 1
+                else (
+                    {"xs": 12, "md": 6}
+                    if len(group) == 2
+                    else {"xs": 12, "md": 6, "xl": 4}
+                )
+            )
+            cards = [self._account_card(b, col=col) for b in group]
+            self.cards.extend(cards)
+            sections.append(
+                ft.Column(
+                    [
+                        section_title(title),
+                        ft.ResponsiveRow(cards, spacing=GAP, run_spacing=GAP),
+                    ],
+                    spacing=10,
+                )
+            )
+        self.grid.controls = sections or [
             card(
                 empty_state(
                     ft.Icons.ACCOUNT_BALANCE,
@@ -130,7 +161,12 @@ class AccountsView:
             )
         ]
 
-    def _account_card(self, balance: AccountBalance) -> ft.Container:
+    def _account_card(
+        self,
+        balance: AccountBalance,
+        *,
+        col: dict | int = {"xs": 12, "md": 6, "xl": 4},
+    ) -> ft.Container:
         account = balance.account
         today = date.today()
         usage = self.ctx.repo.account_usage(account.id)
@@ -381,19 +417,10 @@ class AccountsView:
         footer = ft.Row(actions, alignment=ft.MainAxisAlignment.END, spacing=4, wrap=True)
         return card(
             ft.Column(
-                [
-                    header,
-                    ft.Column(body, spacing=12),
-                    # Fixed height plus a flexible spacer pins the actions to the bottom
-                    # while keeping the name and balance aligned across every card.
-                    ft.Container(expand=True),
-                    footer,
-                ],
+                [header, ft.Column(body, spacing=12), footer],
                 spacing=12,
-                expand=True,
             ),
-            col={"xs": 12, "md": 6, "xl": 4},
-            height=fs(ACCOUNT_CARD_HEIGHT),
+            col=col,
         )
 
     def _pay_card(self, balance: AccountBalance) -> None:

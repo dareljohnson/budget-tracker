@@ -103,7 +103,9 @@ GUIDE: tuple[HelpSection, ...] = (
                 "Account types",
                 "Checking, Savings, Credit Card, Loan, Cash, Real Estate and Other. Checking, "
                 "savings and cash are liquid by default. Credit cards and loans are liabilities; "
-                "their balance is the amount owed.",
+                "their balance is the amount owed. Accounts are grouped into Cash and bank, "
+                "Credit cards, Loans, and Property and other. Cards size to their own content, so "
+                "a credit card with statement, utilization and minimum details is taller.",
                 ("account type", "checking", "savings", "cash", "other", "loan", "credit card"),
             ),
             HelpTopic(

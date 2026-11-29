@@ -569,8 +569,9 @@ GUIDE: tuple[HelpSection, ...] = (
                 "The three reports",
                 "Monthly summary: income, spending, budgets, categories and balances for the "
                 "month. Year in review: year-to-date totals, pacing and comparison. Net worth "
-                "statement: assets, liabilities, debt payoff estimates and goals.",
-                ("report", "pdf", "monthly", "year", "net worth"),
+                "statement: assets, liabilities, debt payoff estimates and goals. The report type "
+                "and period bar stays pinned while the preview scrolls.",
+                ("report", "pdf", "monthly", "year", "net worth", "sticky"),
             ),
             HelpTopic(
                 "What the reports assume",

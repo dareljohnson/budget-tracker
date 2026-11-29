@@ -228,9 +228,10 @@ class ReportsView:
                 ),
             ],
             spacing=GAP,
-            scroll=ft.ScrollMode.AUTO,
             expand=True,
         )
+        # Keep the report type and period controls visible while the preview scrolls.
+        self.control._pinned_count = 2
 
         ctx.on_data_changed(self.refresh)
         self.refresh()

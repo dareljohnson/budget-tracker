@@ -142,6 +142,12 @@ class TestHelpGuide(unittest.TestCase):
         self.assertIn("Add and pay a bill", texts)
         self.assertIn("Search and filters", texts)
 
+    def test_credit_card_statement_topic_is_searchable(self):
+        self.view.search.value = "utilization"
+        self.view.refresh()
+        texts = _texts(self.view.body.controls)
+        self.assertIn("Statements, grace periods and utilization", texts)
+
     def test_empty_search_restores_every_section(self):
         self.view.search.value = "zzzz-no-match"
         self.view.refresh()

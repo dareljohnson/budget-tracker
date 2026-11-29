@@ -234,6 +234,18 @@ class VelocityReminder:
     amount_cents: int = 0
 
 
+@dataclass(frozen=True, slots=True)
+class StatementReminder:
+    account_id: int
+    account_name: str
+    statement_date: date
+    due_date: date | None
+    days_until: int
+    owed_cents: int
+    limit_cents: int | None
+    utilization: float | None
+
+
 class BudgetService:
     def __init__(self, repo: Repository) -> None:
         self.repo = repo
@@ -338,6 +350,37 @@ class BudgetService:
             prior_spending_cents=prior_spending,
             prior_income_cents=prior_income,
         )
+
+    def statement_reminders(
+        self, today: date | None = None, within_days: int | None = None
+    ) -> list[StatementReminder]:
+        """Credit cards whose statement close is today or within the reminder window."""
+        today = today or date.today()
+        window = self.repo.reminder_days() if within_days is None else max(0, within_days)
+        reminders: list[StatementReminder] = []
+        for balance in self.repo.account_balances():
+            account = balance.account
+            if account.kind is not AccountKind.CREDIT_CARD or account.statement_day is None:
+                continue
+            statement = account.next_statement_date(today)
+            if statement is None:
+                continue
+            days = (statement - today).days
+            if days < 0 or days > window or balance.owed_cents <= 0:
+                continue
+            reminders.append(
+                StatementReminder(
+                    account_id=account.id or 0,
+                    account_name=account.name,
+                    statement_date=statement,
+                    due_date=account.statement_due_date(today),
+                    days_until=days,
+                    owed_cents=balance.owed_cents,
+                    limit_cents=account.credit_limit_cents,
+                    utilization=account.credit_utilization(balance.owed_cents),
+                )
+            )
+        return sorted(reminders, key=lambda item: (item.days_until, item.account_name.casefold()))
 
     def due_bills(self, today: date | None = None) -> list[DueBill]:
         """Bills that are overdue or due within the user's reminder window."""

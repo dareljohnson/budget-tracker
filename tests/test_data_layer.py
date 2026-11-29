@@ -82,7 +82,7 @@ class TestSchema(RepoTestCase):
         conn.commit()
 
         migrate(conn)
-        self.assertEqual(schema_version(conn), 20)
+        self.assertEqual(schema_version(conn), 21)
         [row] = conn.execute("SELECT name, frequency, second_day FROM bills").fetchall()
         self.assertEqual((row["name"], row["frequency"], row["second_day"]), ("Rent", "monthly", None))
 
@@ -249,6 +249,42 @@ class TestAccountsTransfersRefunds(RepoTestCase):
         home.liquid = True
         self.repo.update_account(home)
         self.assertTrue(self.repo.get_account(home.id).liquid)
+
+    def test_credit_card_statement_terms_round_trip(self):
+        card = self.repo.get_account(self.accts["Credit Card"].id)
+        card.statement_day = 28
+        card.grace_period_days = 21
+        card.credit_limit_cents = 100_000
+        self.repo.update_account(card)
+        saved = self.repo.get_account(card.id)
+        self.assertEqual((saved.statement_day, saved.grace_period_days), (28, 21))
+        self.assertEqual(saved.next_statement_date(date(2026, 11, 27)), date(2026, 11, 28))
+        self.assertEqual(saved.statement_due_date(date(2026, 11, 27)), date(2026, 12, 19))
+        self.assertAlmostEqual(saved.credit_utilization(50_000), 0.5)
+
+        checking = self.repo.get_account(self.accts["Checking"].id)
+        checking.statement_day = 28
+        checking.grace_period_days = 21
+        self.repo.update_account(checking)
+        self.assertEqual(
+            (self.repo.get_account(checking.id).statement_day,
+             self.repo.get_account(checking.id).grace_period_days),
+            (None, None),
+        )
+
+    def test_credit_card_statement_terms_are_validated(self):
+        card = self.repo.get_account(self.accts["Credit Card"].id)
+        card.statement_day = 32
+        with self.assertRaises(RepositoryError):
+            self.repo.update_account(card)
+        card.statement_day = 28
+        card.grace_period_days = 61
+        with self.assertRaises(RepositoryError):
+            self.repo.update_account(card)
+        card.grace_period_days = 21
+        card.statement_day = None
+        with self.assertRaises(RepositoryError):
+            self.repo.update_account(card)
 
     def test_card_purchase_and_payment_are_not_double_counted(self):
         self.add(300000, "Salary", date(2026, 3, 1))

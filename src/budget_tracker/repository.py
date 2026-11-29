@@ -144,7 +144,7 @@ class Repository:
     _ACCOUNT_SELECT = (
         "SELECT id, name, kind, opening_balance_cents, color, number_last4, liquid, "
         "apr_bps, loan_type, promo_apr_bps, promo_end_date, storage_location, "
-        "credit_limit_cents FROM accounts"
+        "credit_limit_cents, statement_day, grace_period_days FROM accounts"
     )
 
     @staticmethod
@@ -165,6 +165,8 @@ class Repository:
             ),
             storage_location=row["storage_location"],
             credit_limit_cents=row["credit_limit_cents"],
+            statement_day=row["statement_day"],
+            grace_period_days=row["grace_period_days"],
         )
 
     @staticmethod
@@ -179,6 +181,22 @@ class Repository:
         credit_limit = account.credit_limit_cents if account.kind.is_liability else None
         if credit_limit is not None and credit_limit < 0:
             raise RepositoryError("Credit limit cannot be negative")
+        statement_day = (
+            account.statement_day
+            if account.kind is AccountKind.CREDIT_CARD
+            else None
+        )
+        grace_period = (
+            account.grace_period_days
+            if account.kind is AccountKind.CREDIT_CARD
+            else None
+        )
+        if statement_day is not None and not 1 <= statement_day <= 31:
+            raise RepositoryError("Statement day must be between 1 and 31")
+        if grace_period is not None and not 0 <= grace_period <= 60:
+            raise RepositoryError("Grace period must be between 0 and 60 days")
+        if grace_period is not None and statement_day is None:
+            raise RepositoryError("Enter a statement day before a grace period")
         return (
             account.name.strip(),
             account.kind.value,
@@ -192,6 +210,8 @@ class Repository:
             account.promo_end_date.isoformat() if account.promo_end_date is not None else None,
             storage_location,
             credit_limit,
+            statement_day,
+            grace_period,
         )
 
     def list_accounts(self) -> list[Account]:
@@ -216,7 +236,8 @@ class Repository:
                 cur = self.conn.execute(
                     "INSERT INTO accounts (name, kind, opening_balance_cents, color, number_last4, "
                     "liquid, apr_bps, loan_type, promo_apr_bps, promo_end_date, storage_location, "
-                    "credit_limit_cents) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "credit_limit_cents, statement_day, grace_period_days) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     params,
                 )
         except sqlite3.IntegrityError as exc:
@@ -262,7 +283,8 @@ class Repository:
                 self.conn.execute(
                     "UPDATE accounts SET name = ?, kind = ?, opening_balance_cents = ?, color = ?, "
                     "number_last4 = ?, liquid = ?, apr_bps = ?, loan_type = ?, promo_apr_bps = ?, "
-                    "promo_end_date = ?, storage_location = ?, credit_limit_cents = ? WHERE id = ?",
+                    "promo_end_date = ?, storage_location = ?, credit_limit_cents = ?, "
+                    "statement_day = ?, grace_period_days = ? WHERE id = ?",
                     (*params, account.id),
                 )
                 if account.kind.is_liability and account.apr_bps is not None:
@@ -336,7 +358,7 @@ class Repository:
         rows = self.conn.execute(
             "SELECT a.id, a.name, a.kind, a.opening_balance_cents, a.color, a.number_last4, a.liquid, "
             "a.apr_bps, a.loan_type, a.promo_apr_bps, a.promo_end_date, a.storage_location, "
-            "a.credit_limit_cents, "
+            "a.credit_limit_cents, a.statement_day, a.grace_period_days, "
             "a.opening_balance_cents "
             "+ COALESCE((SELECT SUM(CASE t.type WHEN 'expense' THEN -t.amount_cents WHEN 'transfer' THEN -t.amount_cents "
             "WHEN 'adjustment' THEN t.amount_cents ELSE t.amount_cents END) FROM transactions t WHERE t.account_id = a.id), 0) "

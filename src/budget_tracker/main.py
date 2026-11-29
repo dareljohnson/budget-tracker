@@ -71,6 +71,7 @@ NAV_ITEMS = [
 ]
 REPORTS_INDEX = 2
 TRANSACTIONS_INDEX = 3
+ACCOUNTS_INDEX = 4
 BILLS_INDEX = 7
 BUDGETS_INDEX = 8
 DEBTS_INDEX = 6
@@ -472,11 +473,85 @@ def main(page: ft.Page) -> None:
             error=restore_message != RESTORE_APPLIED_MESSAGE,
         )
     bills_alerted = show_due_bills_alert(ctx, lambda: show_view(BILLS_INDEX))
-    show_velocity_reminder_alert(
+    velocity_alerted = show_velocity_reminder_alert(
         ctx,
         lambda: show_view(DEBTS_INDEX),
         quiet=bills_alerted,
     )
+    show_statement_alert(
+        ctx,
+        lambda: show_view(ACCOUNTS_INDEX),
+        quiet=bills_alerted or velocity_alerted,
+    )
+
+
+def show_statement_alert(
+    ctx: AppContext,
+    on_view_accounts: Callable[[], None],
+    *,
+    quiet: bool = False,
+) -> bool:
+    """Show credit-card statement dates that are today or coming up."""
+    reminders = ctx.service.statement_reminders()
+    if not reminders:
+        return False
+    if quiet:
+        ctx.notify(
+            f"{len(reminders)} credit-card statement date"
+            f"{'' if len(reminders) == 1 else 's'} approaching"
+        )
+        return True
+
+    page = ctx.page
+
+    def view_accounts(_: ft.Event) -> None:
+        page.pop_dialog()
+        on_view_accounts()
+
+    rows: list[ft.Control] = []
+    for reminder in reminders:
+        when = "today" if reminder.days_until == 0 else (
+            f"in {reminder.days_until} day{'s' if reminder.days_until != 1 else ''}"
+        )
+        detail = f"Statement {reminder.statement_date:%b %d} ({when})"
+        if reminder.due_date is not None:
+            detail += f" · Payment due ~{reminder.due_date:%b %d}"
+        if reminder.utilization is not None:
+            detail += f" · {reminder.utilization:.0%} utilized"
+        rows.append(
+            ft.Row(
+                [
+                    ft.Icon(ft.Icons.CREDIT_CARD, color=WARNING_COLOR, size=fs(20)),
+                    ft.Column(
+                        [
+                            ft.Text(reminder.account_name, weight=ft.FontWeight.W_500),
+                            ft.Text(detail, size=fs(12), color=ft.Colors.ON_SURFACE_VARIANT),
+                        ],
+                        spacing=2,
+                        expand=True,
+                    ),
+                ],
+                spacing=10,
+            )
+        )
+    page.show_dialog(
+        ft.AlertDialog(
+            modal=True,
+            icon=ft.Icon(ft.Icons.EVENT_AVAILABLE, color=WARNING_COLOR),
+            title=ft.Text("Card statements"),
+            content=ft.Container(width=440, content=ft.Column(rows, spacing=12, tight=True)),
+            actions=[
+                ft.TextButton(content="Dismiss", on_click=lambda _: page.pop_dialog()),
+                ft.FilledTonalButton(
+                    content="View Accounts",
+                    icon=ft.Icons.ACCOUNT_BALANCE,
+                    on_click=view_accounts,
+                ),
+            ],
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+    )
+    return True
 
 
 def show_velocity_reminder_alert(

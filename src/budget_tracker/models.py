@@ -125,6 +125,36 @@ class Account:
     promo_end_date: date | None = None  # when a same-as-cash promotion ends
     storage_location: str | None = None  # where cash is kept, Cash accounts only
     credit_limit_cents: int | None = None  # revolving credit line limit
+    statement_day: int | None = None  # credit-card statement day of month
+    grace_period_days: int | None = None  # days from statement close to payment due
+
+    def next_statement_date(self, today: date) -> date | None:
+        """The next statement close for a credit card, or None when no day is set."""
+        if self.kind is not AccountKind.CREDIT_CARD or self.statement_day is None:
+            return None
+        day = min(self.statement_day, calendar.monthrange(today.year, today.month)[1])
+        candidate = date(today.year, today.month, day)
+        if candidate < today:
+            index = today.year * 12 + today.month
+            year, month = divmod(index, 12)
+            candidate = date(
+                year,
+                month + 1,
+                min(self.statement_day, calendar.monthrange(year, month + 1)[1]),
+            )
+        return candidate
+
+    def statement_due_date(self, today: date) -> date | None:
+        statement = self.next_statement_date(today)
+        if statement is None or self.grace_period_days is None:
+            return None
+        return statement + timedelta(days=max(0, self.grace_period_days))
+
+    def credit_utilization(self, owed_cents: int) -> float | None:
+        """Owed divided by the credit limit, or None when no usable limit is set."""
+        if self.credit_limit_cents is None or self.credit_limit_cents <= 0:
+            return None
+        return max(0, owed_cents) / self.credit_limit_cents
 
     def __post_init__(self) -> None:
         if self.kind.is_liability:
@@ -149,6 +179,9 @@ class Account:
             self.storage_location = None
         if not self.kind.is_liability:
             self.credit_limit_cents = None
+        if self.kind is not AccountKind.CREDIT_CARD:
+            self.statement_day = None
+            self.grace_period_days = None
 
 
 @dataclass(slots=True, frozen=True)

@@ -20,6 +20,7 @@ from ..theme import GAP, INCOME_COLOR, SEED_COLOR, fs
 log = logging.getLogger(__name__)
 
 PREVIEW_HEIGHT = 760
+SIDE_PANEL_WIDTH = 320
 REPORT_INFO: dict[ReportKind, dict] = {
     ReportKind.MONTHLY: {
         "title": "Monthly summary",
@@ -159,6 +160,54 @@ class ReportsView:
         self.info_points = ft.Column(spacing=7)
         self.info_best = ft.Text("", size=fs(13), color=ft.Colors.ON_SURFACE_VARIANT)
 
+        self.info_card = card(self._info_panel())
+        self.preview_panel = card(
+            ft.Column(
+                [
+                    ft.Row(
+                        [
+                            ft.Column(
+                                [
+                                    ft.Text(
+                                        "Preview",
+                                        size=fs(16),
+                                        weight=ft.FontWeight.W_600,
+                                    ),
+                                    self.preview_meta,
+                                ],
+                                spacing=0,
+                            ),
+                            ft.Row(
+                                [self.prev_page, self.page_label, self.next_page],
+                                alignment=ft.MainAxisAlignment.END,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                spacing=2,
+                            ),
+                        ],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        wrap=True,
+                    ),
+                    self.preview_image,
+                ],
+                spacing=12,
+            ),
+        )
+        self.workspace = ft.Row(
+            [
+                ft.Column(
+                    [self.preview_panel],
+                    spacing=0,
+                    scroll=ft.ScrollMode.AUTO,
+                    expand=True,
+                ),
+                ft.Container(self.info_card, width=SIDE_PANEL_WIDTH),
+            ],
+            spacing=GAP,
+            vertical_alignment=ft.CrossAxisAlignment.START,
+            expand=True,
+        )
+
         self.control = ft.Column(
             [
                 page_header(
@@ -185,53 +234,15 @@ class ReportsView:
                     ),
                     padding=14,
                 ),
-                ft.ResponsiveRow(
-                    [
-                        card(
-                            ft.Column(
-                                [
-                                    ft.Row(
-                                        [
-                                            ft.Column(
-                                                [
-                                                    ft.Text(
-                                                        "Preview",
-                                                        size=fs(16),
-                                                        weight=ft.FontWeight.W_600,
-                                                    ),
-                                                    self.preview_meta,
-                                                ],
-                                                spacing=0,
-                                            ),
-                                            ft.Row(
-                                                [self.prev_page, self.page_label, self.next_page],
-                                                alignment=ft.MainAxisAlignment.END,
-                                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                                spacing=2,
-                                            ),
-                                        ],
-                                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                        wrap=True,
-                                    ),
-                                    self.preview_image,
-                                ],
-                                spacing=12,
-                            ),
-                            col={"xs": 12, "lg": 8},
-                        ),
-                        card(self._info_panel(), col={"xs": 12, "lg": 4}),
-                    ],
-                    spacing=GAP,
-                    run_spacing=GAP,
-                    vertical_alignment=ft.CrossAxisAlignment.START,
-                ),
+                self.workspace,
             ],
             spacing=GAP,
             expand=True,
         )
-        # Keep the report type and period controls visible while the preview scrolls.
+        # Keep the report type, period controls and report-details panel fixed while
+        # the preview alone scrolls.
         self.control._pinned_count = 2
+        self.control._pinned_body = True
 
         ctx.on_data_changed(self.refresh)
         self.refresh()

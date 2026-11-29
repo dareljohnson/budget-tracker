@@ -1002,8 +1002,11 @@ class TestEditors(unittest.TestCase):
         from budget_tracker.ui.views.accounts import AccountsView
 
         view = AccountsView(self.ctx)
-        cards = view.grid.controls
+        cards = view.cards
         self.assertTrue(cards)
+        texts = self._texts(view.grid)
+        self.assertIn("Cash and bank", texts)
+        self.assertIn("Credit cards", texts)
         self.assertEqual({card.height for card in cards}, {None})
         self.assertEqual(
             {card.height for card in view.stats.controls}, {fs(STAT_CARD_HEIGHT)}
@@ -1467,8 +1470,8 @@ class TestEditors(unittest.TestCase):
         self.assertEqual(stats["Liquid Assets"], "$500.00")
         self.assertEqual(stats["Other Assets"], "$1,000.00")
 
-        savings_card = next(c for c in view.grid.controls if any("Rainy Day" in t for t in self._texts(c)))
-        brokerage_card = next(c for c in view.grid.controls if any("Brokerage" in t for t in self._texts(c)))
+        savings_card = next(c for c in view.cards if any("Rainy Day" in t for t in self._texts(c)))
+        brokerage_card = next(c for c in view.cards if any("Brokerage" in t for t in self._texts(c)))
         self.assertTrue(any("Liquid" in t for t in self._texts(savings_card)))
         self.assertTrue(any("Non-liquid" in t for t in self._texts(brokerage_card)))
 

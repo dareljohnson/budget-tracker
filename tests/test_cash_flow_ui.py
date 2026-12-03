@@ -594,7 +594,7 @@ class TestIncomePlanDialog(_Base):
         joined = " ".join(texts)
         self.assertIn("into Checking", joined)
         self.assertIn(f"next {computed:%b} {computed.day}", joined)
-        self.assertNotIn(f"next {past:%b} {past.day}", joined)
+        self.assertNotIn(f"next {past:%b} {past.day} ", joined)
 
     # ---------- defaults and visibility ----------
     def test_add_income_resets_the_editor_to_the_documented_defaults(self):

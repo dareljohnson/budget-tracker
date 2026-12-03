@@ -666,6 +666,19 @@ class TestEditors(unittest.TestCase):
         ]
         self.assertEqual(payment.confirmation_number, "CONF-4471")
 
+    def test_transactions_month_filter_follows_the_current_month_until_touched(self):
+        from budget_tracker.ui.views.transactions import TransactionsView
+
+        view = TransactionsView(self.ctx)
+        view.month_filter.value = "2025-01"
+        view.refresh()
+        self.assertEqual(view.month_filter.value, self.ctx.service.current_month())
+
+        view.month_filter.value = "2025-01"
+        view._month_touched = True
+        view.refresh()
+        self.assertEqual(view.month_filter.value, "2025-01")
+
     def test_transactions_search_and_filters_are_pinned(self):
         from budget_tracker.main import _pinned_page
         from budget_tracker.ui.views.transactions import TransactionsView

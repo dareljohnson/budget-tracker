@@ -573,11 +573,20 @@ class MarkPaidDialog:
         if chosen is not None:
             self._selected_match = chosen
             self.match_group.value = str(chosen.transaction.id)
-            if auto_select:
-                self._set_use_existing(True)
+            if not self._use_existing:
+                self.match_note.value = (
+                    "Mark paid records a new payment. Choose Use this transaction to reuse "
+                    "the selected match instead."
+                )
+                self.match_note.visible = True
         else:
             # Nothing is selected: record a new payment unless an edit keeps a compatible row.
             self._set_use_existing(False)
+            if self.match_panel.visible:
+                self.match_note.value = (
+                    "Mark paid records a new payment. Select a transaction to reuse it instead."
+                )
+                self.match_note.visible = True
         self._refresh_ui()
 
     def _candidate_selected(self, _: ft.Event | None = None) -> None:
@@ -608,6 +617,7 @@ class MarkPaidDialog:
         self._use_existing = bool(enabled)
         self.match_note.value = _MATCH_NOTE if self._use_existing else ""
         self.match_note.visible = self._use_existing
+        self.save_button.content = "Use this transaction" if self._use_existing else "Mark paid"
         self._refresh_ui()
 
     def _close(self) -> None:
@@ -735,7 +745,15 @@ class MarkPaidDialog:
             self.ctx.notify(str(exc), error=True)
             return
         self._close()
-        self.ctx.notify(f"'{self.bill.name}' marked as paid")
+        if existing_id is not None:
+            self.ctx.notify(
+                f"'{self.bill.name}' marked paid using the existing transaction "
+                f"from {paid_on:%b %d}."
+            )
+        else:
+            self.ctx.notify(
+                f"'{self.bill.name}' marked paid and recorded in Transactions."
+            )
         self.ctx.data_changed()
 
 

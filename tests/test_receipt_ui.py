@@ -169,7 +169,7 @@ class TestOpenReceipt(unittest.TestCase):
         category = self.repo.list_categories(TransactionType.EXPENSE)[0]
         account = self.repo.list_accounts()[0]
         self.repo.add_transaction(Transaction(
-            500, TransactionType.EXPENSE, category.id, date(2026, 11, 14), "Shop",
+            500, TransactionType.EXPENSE, category.id, date.today(), "Shop",
             account_id=account.id, receipt_path="receipts/x.png",
         ))
         view = self._view()

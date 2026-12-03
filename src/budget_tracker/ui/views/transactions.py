@@ -47,8 +47,12 @@ class TransactionsView:
         )
         self.account_filter = ft.Dropdown(label="Account", value=ALL, on_select=lambda _: self.refresh(), **filter_style)
         self.category_filter = ft.Dropdown(label="Category", value=ALL, on_select=lambda _: self.refresh(), **filter_style)
+        self._month_touched = False
         self.month_filter = ft.Dropdown(
-            label="Month", value=ctx.service.current_month(), on_select=lambda _: self.refresh(), **filter_style
+            label="Month",
+            value=ctx.service.current_month(),
+            on_select=self._month_filter_changed,
+            **filter_style,
         )
         self.list_column = ft.Column(spacing=2)
         self.footer = ft.Row(spacing=24)
@@ -158,7 +162,16 @@ class TransactionsView:
             ft.DropdownOption(key=m, text=month_label(m)) for m in sorted(months, reverse=True)
         ]
 
+    def _month_filter_changed(self, _: ft.Event | None = None) -> None:
+        self._month_touched = True
+        self.refresh()
+
     def refresh(self) -> None:
+        current_month = self.ctx.service.current_month()
+        if not self._month_touched and self.month_filter.value != current_month:
+            # Follow the calendar month until the owner explicitly chooses a period, so
+            # payments recorded after midnight do not disappear under last month's filter.
+            self.month_filter.value = current_month
         self._sync_filter_options()
         transactions = self._current_transactions()
         if transactions:

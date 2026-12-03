@@ -469,7 +469,7 @@ class BillMatchTestCase(MatchPanelTestCase):
 
 
 class TestBillStrongCandidate(BillMatchTestCase):
-    def test_a_single_strong_candidate_is_preselected_and_the_footer_uses_it(self):
+    def test_a_single_strong_candidate_is_preselected_but_records_new_by_default(self):
         bill = self._bill()
         candidate = self._add_expense(description="Rent", amount_cents=1500, occurred_on=date(2026, 11, 1))
         dialog = self._bill_dialog(bill)
@@ -480,7 +480,9 @@ class TestBillStrongCandidate(BillMatchTestCase):
         self.assertEqual(dialog.match_group.value, str(candidate.id))
         self.assertIsNotNone(dialog._selected_match)
         self.assertEqual(dialog._selected_match.transaction.id, candidate.id)
-        self.assertTrue(dialog._use_existing)
+        self.assertFalse(dialog._use_existing)
+        self.assertEqual(dialog.save_button.content, "Mark paid")
+        self.assertIn("records a new payment", dialog.match_note.value)
 
         with mock.patch.object(
             self.repo, "mark_bill_paid", wraps=self.repo.mark_bill_paid
@@ -492,17 +494,14 @@ class TestBillStrongCandidate(BillMatchTestCase):
             paid_on=date(2026, 11, 1),
             amount_cents=1500,
             account_id=self.checking.id,
-            existing_transaction_id=candidate.id,
             confirmation_number="",
         )
-        self.assertEqual(len(self.repo.list_transactions()), len(before))
+        self.assertEqual(len(self.repo.list_transactions()), len(before) + 1)
         kept = self.repo.get_transaction(candidate.id)
-        self.assertEqual(kept.amount_cents, 1500)
-        self.assertEqual(kept.description, "Rent")
-        self.assertEqual(kept.occurred_on, date(2026, 11, 1))
-        self.assertEqual(kept.category_id, self.groceries.id)
-        self.assertEqual(kept.account_id, self.checking.id)
         self.assertEqual(kept.source, "manual")
+        created = next(t for t in self.repo.list_transactions() if t.source == "bill")
+        self.assertEqual(created.amount_cents, 1500)
+        self.assertEqual(created.description, "Rent")
         self.assertEqual(self.repo.get_bill(bill.id).next_due, date(2026, 12, 1))
         self.assertEqual(self.page.open_dialogs, [])
         self.assertEqual(self.page.errors, [])
@@ -512,7 +511,7 @@ class TestBillStrongCandidate(BillMatchTestCase):
         self._add_expense(description="Rent", amount_cents=1500, occurred_on=date(2026, 11, 1))
         dialog = self._bill_dialog(bill)
         dialog.open()
-        self.assertTrue(dialog._use_existing)
+        self.assertFalse(dialog._use_existing)
 
         dialog.record_new_button.on_click(None)
 
@@ -536,7 +535,9 @@ class TestBillStrongCandidate(BillMatchTestCase):
         self._add_expense(description="Rent", amount_cents=1500, occurred_on=date(2026, 11, 1))
         dialog = self._bill_dialog(bill)
         dialog.open()
+        dialog.use_existing_button.on_click(None)
         self.assertTrue(dialog._use_existing)
+        self.assertEqual(dialog.save_button.content, "Use this transaction")
 
         with mock.patch.object(
             self.repo, "mark_bill_paid", wraps=self.repo.mark_bill_paid
@@ -615,9 +616,9 @@ class TestBillCandidateSearch(BillMatchTestCase):
         dialog.account.on_select(None)
 
         self.assertEqual([t.transaction.id for t in dialog._candidates], [on_cash.id])
-        self.assertEqual(dialog._selected_match.transaction.id, on_cash.id)
-        self.assertEqual(dialog.match_group.value, str(on_cash.id))
-        self.assertTrue(dialog._use_existing)
+        self.assertIsNone(dialog._selected_match)
+        self.assertIsNone(dialog.match_group.value)
+        self.assertFalse(dialog._use_existing)
 
         dialog.account.value = str(empty.id)
         dialog.account.on_select(None)
@@ -695,6 +696,7 @@ class TestBillMismatch(BillMatchTestCase):
         )
         dialog = self._bill_dialog(bill)
         dialog.open()
+        dialog.use_existing_button.on_click(None)
         self.assertTrue(dialog._use_existing)
 
         # Change the row after it was offered so the repository rejects the match.

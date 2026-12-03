@@ -190,8 +190,9 @@ GUIDE: tuple[HelpSection, ...] = (
                 "Search and filters",
                 "The Transactions search and the Type, Account, Category and Month filters stay "
                 "pinned above the scrolling list. Search matches the description, category or "
-                "account text.",
-                ("search", "filter", "sticky", "description", "account", "month"),
+                "account text. The Month filter follows the current month until you choose a "
+                "period; choose All time to see older payments.",
+                ("search", "filter", "sticky", "description", "account", "month", "all time"),
             ),
         ),
     ),
@@ -239,12 +240,14 @@ GUIDE: tuple[HelpSection, ...] = (
                 "Add and pay a bill",
                 "Bills → Add Bill. Choose the amount, repeat frequency and pay-from account. A "
                 "regular bill uses an expense category; a card or loan payment uses a target "
-                "account. Mark paid records the payment and advances the due date. Skip advances "
+                "account. Mark paid records a new payment and advances the due date. If a matching "
+                "transaction already exists it appears under Already recorded, but Mark paid still "
+                "records a new payment unless you choose Use this transaction. Skip advances "
                 "without recording a payment. The search box filters the list by name, category, "
                 "account, frequency or amount; the totals and search stay pinned while the list "
                 "scrolls.",
                 ("bill", "mark paid", "skip", "due date", "confirmation", "search", "filter",
-                 "sticky"),
+                 "sticky", "already recorded", "use this transaction"),
             ),
             HelpTopic(
                 "Bill schedules",

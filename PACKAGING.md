@@ -193,10 +193,14 @@ MACOS_ARCH=x86_64 bash packaging/macos/build.sh
 **Output** (`build/installer/`):
 - `BudgetTracker-<version>-macos-arm64.dmg` for Apple Silicon Macs.
 - `BudgetTracker-<version>-macos-x86_64.dmg` for Intel Macs.
+- `BudgetTracker-<version>-macos-<arch>.zip`, a fallback containing the `.app` directly.
+- `SHA256SUMS-macos-<arch>.txt` with checksums for both files.
 
-The user opens the matching disk image and drags *Budget Tracker* to *Applications*. The Intel build
-uses the dependency pins described in [Runtime dependencies](#runtime-dependencies) and supports
-macOS 13 and newer, including Sonoma.
+The build verifies the disk image and mounts it once to confirm it contains *Budget Tracker.app*
+before uploading. The user can open the matching disk image and drag *Budget Tracker* to
+*Applications*, or unzip the fallback if macOS rejects the disk image. The Intel build uses the
+dependency pins described in [Runtime dependencies](#runtime-dependencies) and supports macOS 13
+and newer, including Sonoma.
 
 **Signing and notarization.** Without them, Gatekeeper blocks the first launch and the user must right-click and
 choose *Open*. With an Apple Developer ID, set these before building:

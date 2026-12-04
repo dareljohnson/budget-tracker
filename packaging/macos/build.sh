@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Build the standalone macOS app (flet build macos) and package it as a drag-to-install .dmg.
 #
-# Output: build/macos/Budget Tracker.app and
-#         build/installer/BudgetTracker-<ver>-macos-<arch>.dmg
+# Output: build/macos/Budget Tracker.app,
+#         build/installer/BudgetTracker-<ver>-macos-<arch>.dmg,
+#         its .zip fallback, and SHA256SUMS-macos-<arch>.txt
 #
 # Set MACOS_ARCH=arm64 (the default) for Apple Silicon or MACOS_ARCH=x86_64 for
 # Intel Macs. The Intel build uses packaging/macos/constraints-intel.txt because
@@ -27,6 +28,7 @@ esac
 VERSION="$(sed -nE 's/^version *= *"([^"]+)"/\1/p' pyproject.toml | head -1)"
 APP="build/macos/Budget Tracker.app"
 DMG="build/installer/BudgetTracker-$VERSION-macos-$ARCH.dmg"
+ZIP="build/installer/BudgetTracker-$VERSION-macos-$ARCH.zip"
 
 # serious_python runs pip in a subprocess and passes the parent environment
 # through, so PIP_CONSTRAINT applies the Intel wheel pins to flet's package step.
@@ -80,18 +82,41 @@ created=0
 for attempt in 1 2 3; do
   rm -f "$DMG"
   if hdiutil create -volname "Budget Tracker" -srcfolder "$STAGE" -ov -format UDZO \
-      -fs HFS+ "$DMG"; then
+      -fs HFS+ "$DMG" && hdiutil verify "$DMG" >/dev/null; then
     created=1
     break
   fi
-  echo "hdiutil attempt $attempt failed; retrying..." >&2
+  echo "hdiutil attempt $attempt failed or produced an invalid image; retrying..." >&2
   sleep 5
 done
 rm -rf "$STAGE"
 if [[ "$created" -ne 1 ]]; then
-  echo "Could not create $DMG" >&2
+  echo "Could not create a valid $DMG" >&2
   exit 1
 fi
+
+# Mount the image once so a checksum-valid DMG with a broken payload cannot ship.
+MOUNT="$(mktemp -d)"
+if ! hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT" >/dev/null; then
+  rmdir "$MOUNT" 2>/dev/null || true
+  echo "The macOS disk image could not be mounted" >&2
+  exit 1
+fi
+if [[ ! -d "$MOUNT/Budget Tracker.app" ]]; then
+  hdiutil detach "$MOUNT" >/dev/null 2>&1 || true
+  echo "The mounted disk image does not contain Budget Tracker.app" >&2
+  exit 1
+fi
+hdiutil detach "$MOUNT" >/dev/null
+rmdir "$MOUNT" 2>/dev/null || true
+
+# Also publish a zip of the .app as a fallback for quarantine or mount issues.
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+(
+  cd build/installer
+  shasum -a 256 "$(basename "$DMG")" "$(basename "$ZIP")" > "SHA256SUMS-macos-$ARCH.txt"
+  cat "SHA256SUMS-macos-$ARCH.txt"
+)
 
 if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
   codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$DMG"

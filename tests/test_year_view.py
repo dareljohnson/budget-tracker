@@ -278,7 +278,7 @@ class TestYearViewComposition(Base):
     def test_summary_strip_has_four_compact_tiles(self):
         self.seed_current_month()
         view = self.view()
-        kpis = view.body.controls[0]
+        kpis = view.kpis
 
         self.assertIsInstance(kpis, ft.ResponsiveRow)
         self.assertEqual(len(kpis.controls), 4)
@@ -327,10 +327,10 @@ class TestYearViewComposition(Base):
         self.assertIsNotNone(button)
         button.on_click(None)
         self.assertEqual(calls, [True])
-        self.assertEqual(view.body.controls[1].data, "coverage-banner")
+        self.assertEqual(view.body.controls[0].data, "coverage-banner")
         # The banner is a plain Row: a wrapping Row with an expanding child fails to paint in
         # Flet 1.1.2 and collapses the whole Year body to a gray card.
-        banner_row = view.body.controls[1].content
+        banner_row = view.body.controls[0].content
         self.assertIsInstance(banner_row, ft.Row)
         self.assertFalse(banner_row.wrap)
         self.assertTrue(banner_row.controls[1].expand)
@@ -735,4 +735,4 @@ class TestYearViewComposition(Base):
         view.mode_switch.on_change(_event(selected=["year"]))
         self.assertEqual(view.mode, "year")
         self.assertIn("Budget vs actual, cumulative", _texts(view.body))
-        self.assertEqual(len(view.body.controls), 4)
+        self.assertEqual(len(view.body.controls), 3)

@@ -1258,10 +1258,15 @@ class TestEditors(unittest.TestCase):
             "Groceries", account_id=self.accts["Checking"].id,
         ))
         view = YearView(self.ctx)
-        self.assertTrue(view.body._sticky_first)
+        self.assertEqual(view.control._pinned_count, 2)
         page = _pinned_page(view.control)
-        self.assertIs(page.controls[1], view.body.controls[0])
-        self.assertEqual(page.controls[2].controls, view.body.controls[1:])
+        self.assertIs(page.controls[1], view.kpis)
+        self.assertEqual(page.controls[2].controls, [view.body])
+        self.assertIs(page.controls[2].controls[0], view.body)
+        self.assertTrue(view.kpis.controls)
+
+        view._toggle_months()
+        self.assertIn("Jan", self._texts(page.controls[2].controls[0]))
 
     def test_year_view_accepts_a_budgets_callback(self):
         from budget_tracker.ui.views.year import YearView

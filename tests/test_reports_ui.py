@@ -125,6 +125,17 @@ class ReportsViewTest(unittest.TestCase):
         self.assertEqual(self.view.workspace.controls[0].scroll, ft.ScrollMode.AUTO)
         self.assertIs(self.view.workspace.controls[1].content, self.view.info_card)
 
+    def test_mounted_preview_and_details_update_when_the_report_changes(self) -> None:
+        from budget_tracker.main import _pinned_page
+
+        page = _pinned_page(self.view.control)
+        self.assertIs(page.controls[2], self.view.workspace)
+        before = self.view.preview_image.image.src
+        self.view._switch_kind(SimpleNamespace(control=SimpleNamespace(selected={"year"})))
+        self.assertNotEqual(self.view.preview_image.image.src, before)
+        self.assertEqual(self.view.info_title.value, "Year in review")
+        self.assertIs(self.view.workspace.controls[1].content, self.view.info_card)
+
     def test_switching_reports_updates_the_period_control_and_info(self) -> None:
         self.view._switch_kind(SimpleNamespace(control=SimpleNamespace(selected={"year"})))
         self.assertEqual(self.view.kind, ReportKind.YEAR)

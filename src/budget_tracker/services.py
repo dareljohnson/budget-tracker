@@ -246,9 +246,61 @@ class StatementReminder:
     utilization: float | None
 
 
+ONBOARDING_SETTING = "onboarding"
+_SEEDED_ACCOUNT_NAMES = {"Checking", "Credit Card", "Cash"}
+
+
+@dataclass(slots=True, frozen=True)
+class OnboardingState:
+    """First-run checklist progress shown on the Dashboard."""
+
+    accounts_done: bool
+    transactions_done: bool
+    budgets_done: bool
+
+    @property
+    def done_count(self) -> int:
+        return sum((self.accounts_done, self.transactions_done, self.budgets_done))
+
+    @property
+    def complete(self) -> bool:
+        return self.done_count == 3
+
+
 class BudgetService:
     def __init__(self, repo: Repository) -> None:
         self.repo = repo
+
+    def onboarding(self) -> OnboardingState | None:
+        """The first-run checklist, or None once it is finished, dismissed or never applied.
+
+        The checklist starts only for a ledger that is empty the first time this runs, so an
+        owner who already has data is never shown it.
+        """
+        status = self.repo.get_setting(ONBOARDING_SETTING)
+        if status == "done":
+            return None
+        has_transactions = self.repo.has_any_transactions()
+        has_budgets = self.repo.has_any_budgets()
+        if status is None:
+            status = "done" if (has_transactions or has_budgets) else "active"
+            self.repo.set_setting(ONBOARDING_SETTING, status)
+            if status == "done":
+                return None
+        accounts = self.repo.list_accounts()
+        accounts_done = (
+            has_transactions
+            or any(account.opening_balance_cents for account in accounts)
+            or {account.name for account in accounts} != _SEEDED_ACCOUNT_NAMES
+        )
+        state = OnboardingState(accounts_done, has_transactions, has_budgets)
+        if state.complete:
+            self.dismiss_onboarding()
+            return None
+        return state
+
+    def dismiss_onboarding(self) -> None:
+        self.repo.set_setting(ONBOARDING_SETTING, "done")
 
     @staticmethod
     def current_month(today: date | None = None) -> str:

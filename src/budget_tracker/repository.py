@@ -371,7 +371,7 @@ class Repository:
     _TX_SELECT = (
         "SELECT t.id, t.amount_cents, t.type, t.category_id, t.account_id, t.transfer_account_id, "
         "t.goal_id, t.debt_id, t.receipt_path, t.occurred_on, t.description, t.statement_id, t.import_ref, "
-        "t.source, t.confirmation_number, c.name AS category_name, c.color AS category_color, c.icon AS category_icon, "
+        "t.source, t.confirmation_number, t.split_group, c.name AS category_name, c.color AS category_color, c.icon AS category_icon, "
         "a.name AS account_name, ta.name AS transfer_account_name"
     )
     _TX_FROM = (
@@ -404,6 +404,7 @@ class Repository:
             receipt_path=row["receipt_path"],
             source=row["source"],
             confirmation_number=row["confirmation_number"],
+            split_group=row["split_group"],
         )
 
     def _validate_transaction(self, tx: Transaction) -> None:
@@ -482,9 +483,9 @@ class Repository:
         cur = self.conn.execute(
             "INSERT INTO transactions (amount_cents, type, account_id, category_id, transfer_account_id, "
             "goal_id, debt_id, occurred_on, description, confirmation_number, statement_id, import_ref, "
-            "receipt_path, source) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (*self._tx_params(tx), tx.statement_id, tx.import_ref, tx.receipt_path, tx.source),
+            "receipt_path, source, split_group) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (*self._tx_params(tx), tx.statement_id, tx.import_ref, tx.receipt_path, tx.source, tx.split_group),
         )
         if (debt := self._payment_debt(tx)) is not None:
             cur_debt = self.conn.execute(
@@ -563,17 +564,92 @@ class Repository:
             if updated.rowcount != 1:
                 raise RepositoryError("Transaction not found")
 
-    def delete_transaction(self, tx_id: int) -> None:
+    def _delete_transaction_row(self, tx_id: int) -> None:
+        """Delete one row inside the caller's transaction, returning a debt payment to its balance."""
         row = self._tx_debt_row(tx_id)
+        if row is not None and row["debt_id"] is not None and row["type"] == "expense":
+            debt = self.get_debt(row["debt_id"])
+            if debt is not None and debt.account_id is None:
+                self.conn.execute(
+                    "UPDATE debts SET balance_cents = balance_cents + ? WHERE id = ?",
+                    (row["amount_cents"], row["debt_id"]),
+                )
+        self.conn.execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
+
+    def delete_transaction(self, tx_id: int) -> None:
         with self.conn:
-            if row is not None and row["debt_id"] is not None and row["type"] == "expense":
-                debt = self.get_debt(row["debt_id"])
-                if debt is not None and debt.account_id is None:
-                    self.conn.execute(
-                        "UPDATE debts SET balance_cents = balance_cents + ? WHERE id = ?",
-                        (row["amount_cents"], row["debt_id"]),
-                    )
-            self.conn.execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
+            self._delete_transaction_row(tx_id)
+
+    def delete_transactions(self, tx_ids: list[int]) -> None:
+        """Delete several rows atomically, e.g. every part of a split purchase."""
+        with self.conn:
+            for tx_id in tx_ids:
+                self._delete_transaction_row(tx_id)
+
+    # ---------- split transactions ----------
+    def split_parts(self, tx: Transaction) -> list[Transaction]:
+        """Every row of the purchase ``tx`` belongs to, oldest first; just ``tx`` when it is not split."""
+        if tx.split_group is None:
+            return [tx]
+        rows = self.conn.execute(
+            self._TX_SELECT + self._TX_FROM + " WHERE t.split_group = ? ORDER BY t.id", (tx.split_group,)
+        )
+        return [self._row_to_transaction(row) for row in rows] or [tx]
+
+    def _insert_group(self, parts: list[Transaction]) -> None:
+        """Insert validated rows inside the caller's transaction; several rows become one split group."""
+        for part in parts:
+            part.id = None
+            part.split_group = None
+            self._insert_transaction_row(part)
+        if len(parts) > 1:
+            group = parts[0].id
+            self.conn.executemany(
+                "UPDATE transactions SET split_group = ? WHERE id = ?", [(group, part.id) for part in parts]
+            )
+            for part in parts:
+                part.split_group = group
+
+    def save_split(self, parts: list[Transaction], *, replace_ids: list[int] | None = None) -> list[Transaction]:
+        """Store one purchase as one row per category, replacing ``replace_ids`` atomically.
+
+        Each part is an ordinary transaction, so budgets, reports and exports need no special
+        handling. A single part is stored as a plain, unsplit transaction.
+        """
+        if not parts:
+            raise RepositoryError("Add at least one category")
+        first = parts[0]
+        for part in parts:
+            if part.type not in (TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.REFUND):
+                raise RepositoryError("Only expenses, income and refunds can be split")
+            if (part.type, part.account_id, part.occurred_on) != (first.type, first.account_id, first.occurred_on):
+                raise RepositoryError("Every part of a split must share its type, account and date")
+            if len(parts) > 1 and (part.debt_id is not None or part.goal_id is not None):
+                raise RepositoryError("A debt or goal payment cannot be split")
+            self._validate_transaction(part)
+        if len(parts) > 1 and len({part.category_id for part in parts}) != len(parts):
+            raise RepositoryError("Use each category once in a split")
+        with self.conn:
+            for tx_id in replace_ids or []:
+                self._delete_transaction_row(tx_id)
+            self._insert_group(parts)
+        return parts
+
+    def restore_transactions(self, transactions: list[Transaction]) -> list[Transaction]:
+        """Put deleted rows back (for Undo). Rows get new ids; split groups are kept together."""
+        for tx in transactions:
+            self._validate_transaction(tx)
+        groups: dict[int | None, list[Transaction]] = {}
+        for tx in transactions:
+            groups.setdefault(tx.split_group, []).append(tx)
+        with self.conn:
+            for group, members in groups.items():
+                if group is None:
+                    for tx in members:
+                        self._insert_group([tx])
+                else:
+                    self._insert_group(members)
+        return transactions
 
     def list_debt_payments(self, debt_id: int) -> list[Transaction]:
         rows = self.conn.execute(
@@ -642,6 +718,12 @@ class Repository:
         )
         return [self._row_to_transaction(r) for r in rows]
 
+    def has_any_transactions(self) -> bool:
+        return self.conn.execute("SELECT 1 FROM transactions LIMIT 1").fetchone() is not None
+
+    def has_any_budgets(self) -> bool:
+        return self.conn.execute("SELECT 1 FROM budgets LIMIT 1").fetchone() is not None
+
     def transaction_months(self) -> list[str]:
         rows = self.conn.execute(
             "SELECT DISTINCT substr(occurred_on, 1, 7) AS m FROM transactions ORDER BY m DESC"
@@ -668,6 +750,19 @@ class Repository:
         ).fetchall()
         for row in rows:
             if " ".join((row["description"] or "").upper().split()) == normalized:
+                return self._row_to_transaction(row)
+        # A purchase split across categories is stored as several rows; the statement shows
+        # their total, so match on the group's sum as well.
+        groups = self.conn.execute(
+            "SELECT split_group FROM transactions WHERE split_group IS NOT NULL AND account_id = ? "
+            "AND occurred_on = ? GROUP BY split_group HAVING SUM(amount_cents) = ? ORDER BY split_group",
+            (account_id, occurred_on.isoformat(), amount_cents),
+        ).fetchall()
+        for group in groups:
+            row = self.conn.execute(
+                self._FIND_SQL + " WHERE t.split_group = ? ORDER BY t.id LIMIT 1", (group["split_group"],)
+            ).fetchone()
+            if row is not None and " ".join((row["description"] or "").upper().split()) == normalized:
                 return self._row_to_transaction(row)
         return None
 

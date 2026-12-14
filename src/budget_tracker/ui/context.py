@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -11,6 +12,11 @@ from ..repository import Repository
 from ..services import BudgetService
 from .theme import EXPENSE_COLOR, INCOME_COLOR
 
+# Undo stays available a little longer than its snackbar, then expires, so a later Ctrl+Z
+# cannot bring back something the owner has stopped thinking about.
+UNDO_SECONDS = 8
+UNDO_GRACE_SECONDS = 4
+
 
 @dataclass
 class AppContext:
@@ -18,6 +24,8 @@ class AppContext:
     repo: Repository
     service: BudgetService
     _listeners: list[Callable[[], None]] = field(default_factory=list)
+    _undo: Callable[[], None] | None = None
+    _undo_expires: float = 0.0
 
     def on_data_changed(self, callback: Callable[[], None]) -> None:
         self._listeners.append(callback)
@@ -36,13 +44,36 @@ class AppContext:
             callback()
         self.page.update()
 
-    def notify(self, message: str, *, error: bool = False) -> None:
+    def notify(
+        self,
+        message: str,
+        *,
+        error: bool = False,
+        action: str | None = None,
+        on_action: Callable[[], None] | None = None,
+    ) -> None:
         self.page.show_dialog(
             ft.SnackBar(
                 content=ft.Text(message, color=ft.Colors.WHITE),
                 bgcolor=EXPENSE_COLOR if error else INCOME_COLOR,
                 behavior=ft.SnackBarBehavior.FLOATING,
-                duration=ft.Duration(seconds=3),
-                width=420,
+                duration=ft.Duration(seconds=UNDO_SECONDS if action else 3),
+                width=460 if action else 420,
+                action=ft.SnackBarAction(label=action, text_color=ft.Colors.WHITE) if action else None,
+                on_action=(lambda _: on_action()) if action and on_action else None,
             )
         )
+
+    def offer_undo(self, message: str, undo: Callable[[], None]) -> None:
+        """Report a change that already happened and offer to reverse it (snackbar or Ctrl+Z)."""
+        self._undo = undo
+        self._undo_expires = time.monotonic() + UNDO_SECONDS + UNDO_GRACE_SECONDS
+        self.notify(message, action="Undo", on_action=self.undo_last)
+
+    def undo_last(self) -> bool:
+        """Run the pending undo once. Returns False when there is nothing recent to undo."""
+        undo, self._undo = self._undo, None
+        if undo is None or time.monotonic() > self._undo_expires:
+            return False
+        undo()
+        return True

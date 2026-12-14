@@ -416,6 +416,14 @@ MIGRATIONS: list[str] = [
     ALTER TABLE accounts ADD COLUMN statement_day INTEGER;
     ALTER TABLE accounts ADD COLUMN grace_period_days INTEGER;
     """,
+    # v22: split transactions. One purchase divided across categories is stored as sibling
+    # rows that share ``split_group`` (the id of the first row), so every category total,
+    # budget and report keeps reading ordinary rows.
+    """
+    ALTER TABLE transactions ADD COLUMN split_group INTEGER;
+    CREATE INDEX ix_transactions_split_group ON transactions(split_group)
+        WHERE split_group IS NOT NULL;
+    """,
 ]
 
 FOREIGN_KEYS_OFF_MIGRATIONS = {8, 14}

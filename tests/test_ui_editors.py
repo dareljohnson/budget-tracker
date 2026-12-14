@@ -911,9 +911,17 @@ class TestEditors(unittest.TestCase):
         self.assertEqual(row.content.controls[1].controls[0].value, "corrected")
         self.assertEqual(_transaction_subtitle(saved), "Adjustment  •  Checking  •  Nov 04, 2026")
 
-        TransactionsView(self.ctx)._confirm_delete(saved)
-        self.assertIn("corrected (-$20.50) will be permanently removed", self.page.open_dialogs[-1].content.value)
-        self.page.pop_dialog()
+        # Delete happens at once, with Undo in the snackbar instead of a confirmation.
+        TransactionsView(self.ctx)._delete(saved)
+        self.assertEqual(self.page.open_dialogs, [])
+        self.assertEqual(self.repo.list_transactions(type_=TransactionType.ADJUSTMENT), [])
+        snack = self.page.overlay[-1]
+        self.assertEqual(snack.content.value, "Deleted corrected (-$20.50)")
+        self.assertEqual(snack.action.label, "Undo")
+        self.assertTrue(self.ctx.undo_last())
+        [restored] = self.repo.list_transactions(type_=TransactionType.ADJUSTMENT)
+        self.assertEqual((restored.amount_cents, restored.description), (-2050, "corrected"))
+        self.assertFalse(self.ctx.undo_last())
 
         self.repo.add_transaction(
             Transaction(

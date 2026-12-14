@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, datetime
 
 import flet as ft
@@ -237,10 +238,45 @@ def _transaction_subtitle(tx: Transaction) -> str:
         subtitle = f"Transfer  •  {tx.account_name} → {tx.transfer_account_name}  •  {when}"
     else:
         label = f"{tx.category_name} (refund)" if tx.type == TransactionType.REFUND else tx.category_name
+        if tx.split_group is not None and tx.category_icon != "CALL_SPLIT":
+            label = f"{label} (part of a split)"
         subtitle = f"{label}  •  {tx.account_name}  •  {when}"
     if tx.confirmation_number:
         subtitle = f"{subtitle}  •  Confirmation {tx.confirmation_number}"
     return subtitle
+
+
+def collapse_splits(transactions: list[Transaction]) -> list[list[Transaction]]:
+    """Group the listed rows of each split purchase together, keeping the list order.
+
+    Only rows present in ``transactions`` are grouped, so a category filter that matches one
+    part of a split shows just that part.
+    """
+    groups: list[list[Transaction]] = []
+    by_split: dict[int, list[Transaction]] = {}
+    for tx in transactions:
+        if tx.split_group is None:
+            groups.append([tx])
+        elif tx.split_group in by_split:
+            by_split[tx.split_group].append(tx)
+        else:
+            by_split[tx.split_group] = [tx]
+            groups.append(by_split[tx.split_group])
+    return groups
+
+
+def split_summary(parts: list[Transaction]) -> Transaction:
+    """One display row standing for every listed part of a split purchase."""
+    first = min(parts, key=lambda part: part.id or 0)
+    receipt = next((part.receipt_path for part in parts if part.receipt_path), None)
+    return replace(
+        first,
+        amount_cents=sum(part.amount_cents for part in parts),
+        category_name=f"Split · {len(parts)} categories",
+        category_icon="CALL_SPLIT",
+        category_color=None,
+        receipt_path=receipt,
+    )
 
 
 # Every action icon uses the same slot, and a row without a receipt keeps an empty slot, so the

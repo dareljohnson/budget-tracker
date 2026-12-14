@@ -1,3 +1,3 @@
 """Budget Tracker - a personal finance desktop app built with Flet and SQLite."""
 
-__version__ = "1.32.4"
+__version__ = "1.33.0"

@@ -110,6 +110,21 @@ def _find_button(control, label: str):
     return None
 
 
+def _find_icon_button(control, tooltip: str):
+    """Depth-first search for an icon button by its tooltip."""
+    if isinstance(control, ft.IconButton) and control.tooltip == tooltip:
+        return control
+    children = list(getattr(control, "controls", None) or [])
+    child = getattr(control, "content", None)
+    if child is not None and not isinstance(child, str):
+        children.append(child)
+    for child in children:
+        found = _find_icon_button(child, tooltip)
+        if found is not None:
+            return found
+    return None
+
+
 class _BackupTestCase(unittest.TestCase):
     """A temp data folder, a real database file, and a stub page."""
 
@@ -470,20 +485,22 @@ class TestMainWiring(unittest.TestCase):
 
         self.assertIn(message, page.errors)
 
-    def test_rail_trailing_row_has_one_settings_button(self):
+    def test_rail_footer_has_settings_help_and_collapse(self):
+        from budget_tracker.ui.shell import RAIL_WIDTH
+
         page = _PageStub()
 
         self._run_main(page)
 
         [row] = page.added[0]
-        rail = next(c for c in row.controls if isinstance(c, ft.NavigationRail))
-        trailing_row = rail.trailing.controls[0]
-        self.assertEqual(len(trailing_row.controls), 1)
-        settings = trailing_row.controls[0]
-        self.assertIsInstance(settings, ft.IconButton)
-        self.assertEqual(settings.tooltip, "Settings")
-        self.assertEqual(settings.icon, ft.Icons.SETTINGS_OUTLINED)
-        self.assertEqual(rail.min_width, 120)
+        rail = row.controls[0]
+        footer = rail.content.controls[1]
+        self.assertEqual(
+            [button.tooltip for button in footer.controls],
+            ["Settings", "Help & Guide", "Collapse navigation"],
+        )
+        self.assertEqual(footer.controls[0].icon, ft.Icons.SETTINGS_OUTLINED)
+        self.assertEqual(rail.width, RAIL_WIDTH)
 
     def test_settings_dialog_exposes_backups(self):
         from budget_tracker import main as shell
@@ -501,8 +518,7 @@ class TestMainWiring(unittest.TestCase):
         with mock.patch.object(shell, "BackupsDialog", FakeDialog):
             self._run_main(page)
             [row] = page.added[0]
-            rail = next(c for c in row.controls if isinstance(c, ft.NavigationRail))
-            settings = rail.trailing.controls[0].controls[0]
+            settings = _find_icon_button(row.controls[0], "Settings")
             settings.on_click(None)
             [dialog] = page.open_dialogs
             backup = _find_button(dialog, "Backups")

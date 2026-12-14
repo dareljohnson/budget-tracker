@@ -82,7 +82,7 @@ class TestSchema(RepoTestCase):
         conn.commit()
 
         migrate(conn)
-        self.assertEqual(schema_version(conn), 21)
+        self.assertEqual(schema_version(conn), 22)
         [row] = conn.execute("SELECT name, frequency, second_day FROM bills").fetchall()
         self.assertEqual((row["name"], row["frequency"], row["second_day"]), ("Rent", "monthly", None))
 

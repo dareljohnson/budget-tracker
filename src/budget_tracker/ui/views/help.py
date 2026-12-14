@@ -59,7 +59,7 @@ GUIDE: tuple[HelpSection, ...] = (
             ),
             HelpTopic(
                 "Record a transaction",
-                "Open Transactions → Add Transaction, or use the + button on the navigation rail. "
+                "Open Transactions → Add Transaction, use New on the navigation rail, or press Ctrl+N. "
                 "Choose Expense, Income, Refund, Transfer or Adjustment. Transfers move money "
                 "between your own accounts and are not spending.",
                 ("transaction", "expense", "income", "transfer"),
@@ -82,15 +82,59 @@ GUIDE: tuple[HelpSection, ...] = (
             HelpTopic(
                 "Settings and appearance",
                 "The gear at the bottom of the navigation rail opens Settings: light or dark "
-                "mode, the color theme, text size, Backups and this Help guide.",
-                ("settings", "appearance", "dark", "light", "text size", "theme", "backups", "help"),
+                "mode, the color theme, text size, Categories & rules, Backups and this Help "
+                "guide. The question mark beside the gear also opens this guide.",
+                ("settings", "appearance", "dark", "light", "text size", "theme", "backups", "help",
+                 "categories"),
+            ),
+            HelpTopic(
+                "The first-run checklist",
+                "A new, empty ledger shows a Welcome card at the top of the Dashboard with three "
+                "steps: set up your accounts, record your first transactions, and set monthly "
+                "budgets. Each step ticks itself off as you complete it. The card disappears when "
+                "all three are done, or when you choose Skip for now. It never appears for a "
+                "ledger that already has data.",
+                ("welcome", "first run", "onboarding", "checklist", "getting started", "skip"),
+            ),
+            HelpTopic(
+                "Finding your way around",
+                "The navigation rail groups pages into Overview (Dashboard, Year, Reports), Money "
+                "(Transactions, Accounts, Bills) and Planning (Budgets, Goals, Debts). Categories "
+                "opens from Settings → Categories & rules. The double arrow at the bottom "
+                "collapses the rail to icons; a window narrower than about 1100 pixels collapses "
+                "it automatically.",
+                ("navigation", "rail", "menu", "collapse", "narrow", "groups", "categories", "sidebar"),
+            ),
+            HelpTopic(
+                "Keyboard shortcuts and the command palette",
+                "Press Ctrl+K, or click Search on the rail, to open the command palette. Type part "
+                "of a page or action, use the arrow keys to choose, and press Enter. It can open "
+                "any page, start a transaction, import a statement, scan a receipt, open Backups "
+                "or Settings, switch light and dark mode, and show one category's transactions. "
+                "Shortcuts do nothing while a dialog is open.",
+                ("keyboard", "shortcut", "command palette", "ctrl+k", "ctrl+n", "ctrl+z", "hotkey", "search"),
+                (
+                    HelpBlock(
+                        table=HelpTable(
+                            ("Shortcut", "What it does"),
+                            (
+                                ("Ctrl+K", "Open the command palette"),
+                                ("Ctrl+N", "New transaction"),
+                                ("Ctrl+1 … Ctrl+9", "Open a page, in rail order from Dashboard to Debts"),
+                                ("Ctrl+Z", "Undo the transaction you just deleted"),
+                            ),
+                        ),
+                    ),
+                ),
             ),
             HelpTopic(
                 "Review the Dashboard",
                 "The Dashboard shows net worth, this month's income and spending, the savings "
                 "rate, spending by category, upcoming bills, account balances and recent activity. "
-                "The four summary cards stay pinned at the top while the rest of the page scrolls.",
-                ("dashboard", "overview", "net worth", "sticky", "scroll"),
+                "The four summary cards stay pinned at the top while the rest of the page scrolls. "
+                "Click a category under Spending by Category, or a row under Budget Health, to "
+                "open Transactions filtered to that category and month.",
+                ("dashboard", "overview", "net worth", "sticky", "scroll", "drill down", "category"),
             ),
         ),
     ),
@@ -181,18 +225,32 @@ GUIDE: tuple[HelpSection, ...] = (
             ),
             HelpTopic(
                 "Editing and deleting",
-                "Open a transaction to edit it. Deleting removes it from the ledger; a saved "
-                "receipt image stays on disk. Adjustments are used for balance checks and other "
-                "corrections.",
-                ("edit", "delete", "adjustment"),
+                "Open a transaction to edit it. Delete removes it at once, without asking first; "
+                "a bar at the bottom offers Undo for a few seconds, and Ctrl+Z does the same. "
+                "After that the deletion is permanent. A saved receipt image stays on disk. "
+                "Adjustments are used for balance checks and other corrections.",
+                ("edit", "delete", "undo", "restore", "adjustment"),
+            ),
+            HelpTopic(
+                "Splitting a purchase across categories",
+                "In the transaction editor, choose Split across categories to divide one expense, "
+                "income or refund between two or more categories. Give each part a category and "
+                "an amount; the parts must add up to the total before you can save. Each part "
+                "counts toward its own category in budgets and reports, while the list shows the "
+                "purchase as one row marked Split. Editing or deleting it changes the whole "
+                "purchase. Filtering by a category shows just that part. A statement import "
+                "recognises a split purchase by its total, so it is still flagged as a duplicate. "
+                "Debt and goal payments cannot be split.",
+                ("split", "categories", "divide", "multiple categories", "parts"),
             ),
             HelpTopic(
                 "Search and filters",
                 "The Transactions search and the Type, Account, Category and Month filters stay "
                 "pinned above the scrolling list. Search matches the description, category or "
                 "account text. The Month filter follows the current month until you choose a "
-                "period; choose All time to see older payments.",
-                ("search", "filter", "sticky", "description", "account", "month", "all time"),
+                "period; choose All time to see older payments. Filters in effect also appear as "
+                "chips under the filter bar; click the × on a chip to remove that filter.",
+                ("search", "filter", "sticky", "description", "account", "month", "all time", "chip"),
             ),
         ),
     ),

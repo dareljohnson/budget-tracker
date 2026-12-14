@@ -911,9 +911,17 @@ class TestEditors(unittest.TestCase):
         self.assertEqual(row.content.controls[1].controls[0].value, "corrected")
         self.assertEqual(_transaction_subtitle(saved), "Adjustment  •  Checking  •  Nov 04, 2026")
 
-        TransactionsView(self.ctx)._confirm_delete(saved)
-        self.assertIn("corrected (-$20.50) will be permanently removed", self.page.open_dialogs[-1].content.value)
-        self.page.pop_dialog()
+        # Delete happens at once, with Undo in the snackbar instead of a confirmation.
+        TransactionsView(self.ctx)._delete(saved)
+        self.assertEqual(self.page.open_dialogs, [])
+        self.assertEqual(self.repo.list_transactions(type_=TransactionType.ADJUSTMENT), [])
+        snack = self.page.overlay[-1]
+        self.assertEqual(snack.content.value, "Deleted corrected (-$20.50)")
+        self.assertEqual(snack.action.label, "Undo")
+        self.assertTrue(self.ctx.undo_last())
+        [restored] = self.repo.list_transactions(type_=TransactionType.ADJUSTMENT)
+        self.assertEqual((restored.amount_cents, restored.description), (-2050, "corrected"))
+        self.assertFalse(self.ctx.undo_last())
 
         self.repo.add_transaction(
             Transaction(
@@ -1239,7 +1247,7 @@ class TestEditors(unittest.TestCase):
     def test_nav_indices_stay_in_sync_with_budgets(self):
         from budget_tracker import main as shell
 
-        self.assertEqual(shell.BUDGETS_INDEX, 8)
+        self.assertEqual(shell.BUDGETS_INDEX, 6)
         self.assertEqual(shell.NAV_ITEMS[shell.BUDGETS_INDEX][0], "Budgets")
 
     def test_year_view_keeps_summary_tiles_pinned(self):
@@ -1531,7 +1539,7 @@ class TestEditors(unittest.TestCase):
 
     def test_nav_indices_stay_in_sync_with_goals(self):
         from budget_tracker import main as shell
-        self.assertEqual(shell.NAV_ITEMS[5][0], "Goals")
+        self.assertEqual(shell.NAV_ITEMS[shell.GOALS_INDEX][0], "Goals")
         self.assertEqual(shell.NAV_ITEMS[shell.BILLS_INDEX][0], "Bills")
 
     def test_editing_a_goal_contribution_preserves_the_tag(self):
@@ -1656,7 +1664,7 @@ class TestEditors(unittest.TestCase):
 
     def test_nav_indices_stay_in_sync_with_debts(self):
         from budget_tracker import main as shell
-        self.assertEqual(shell.NAV_ITEMS[6][0], "Debts")
+        self.assertEqual(shell.NAV_ITEMS[shell.DEBTS_INDEX][0], "Debts")
         self.assertEqual(shell.NAV_ITEMS[shell.BILLS_INDEX][0], "Bills")
 
     def test_percent_parsing_and_formatting(self):

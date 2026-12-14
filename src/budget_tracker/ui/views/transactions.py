@@ -13,7 +13,15 @@ from ...models import Transaction, TransactionType
 from ...receipts.errors import ReceiptReadError
 from ...receipts.storage import open_receipt
 from ...repository import RepositoryError
-from ..components import card, confirm_dialog, date_field, empty_state, page_header, transaction_row
+from ..components import (
+    card,
+    collapse_splits,
+    date_field,
+    empty_state,
+    page_header,
+    split_summary,
+    transaction_row,
+)
 from ..context import AppContext
 from ..theme import EXPENSE_COLOR, GAP, INCOME_COLOR, fs
 from .currency import CurrencyConverterDialog
@@ -56,6 +64,9 @@ class TransactionsView:
         )
         self.list_column = ft.Column(spacing=2)
         self.footer = ft.Row(spacing=24)
+        # Removable chips for the filters in effect, so a drill-down from the Dashboard is
+        # visible and one click clears it.
+        self.filter_chips = ft.Row(spacing=8, wrap=True, visible=False)
         self.receipt_button = ft.FilledTonalButton(
             content="Scan receipt",
             icon=ft.Icons.DOCUMENT_SCANNER,
@@ -105,11 +116,17 @@ class TransactionsView:
                     ],
                 ),
                 card(
-                    ft.ResponsiveRow(
-                        [self.search, self.type_filter, self.account_filter, self.category_filter, self.month_filter],
-                        spacing=12,
-                        run_spacing=12,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ft.Column(
+                        [
+                            ft.ResponsiveRow(
+                                [self.search, self.type_filter, self.account_filter, self.category_filter, self.month_filter],
+                                spacing=12,
+                                run_spacing=12,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            ),
+                            self.filter_chips,
+                        ],
+                        spacing=10,
                     ),
                     padding=14,
                 ),
@@ -166,6 +183,51 @@ class TransactionsView:
         self._month_touched = True
         self.refresh()
 
+    def show_filtered(self, *, category_id: int | None = None, month: str | None = None) -> None:
+        """Show one category's transactions for a month, e.g. after a Dashboard drill-down."""
+        self.search.value = ""
+        self.type_filter.value = ALL
+        self.account_filter.value = ALL
+        self.category_filter.value = ALL if category_id is None else str(category_id)
+        if month is not None:
+            self.month_filter.value = month
+            self._month_touched = True
+        self.refresh()
+
+    def _clear_filter(self, name: str) -> None:
+        if name == "search":
+            self.search.value = ""
+        elif name == "month":
+            self.month_filter.value = self.ctx.service.current_month()
+            self._month_touched = False
+        else:
+            getattr(self, f"{name}_filter").value = ALL
+        self.refresh()
+
+    def _sync_filter_chips(self) -> None:
+        def text_of(dropdown: ft.Dropdown) -> str:
+            return next((o.text for o in dropdown.options or [] if o.key == dropdown.value), str(dropdown.value))
+
+        active: list[tuple[str, str]] = []
+        if (self.search.value or "").strip():
+            active.append(("search", f"“{self.search.value.strip()}”"))
+        for name in ("type", "account", "category"):
+            dropdown = getattr(self, f"{name}_filter")
+            if dropdown.value not in (None, ALL):
+                active.append((name, text_of(dropdown)))
+        if self.month_filter.value != self.ctx.service.current_month():
+            active.append(("month", text_of(self.month_filter)))
+        self.filter_chips.controls = [
+            ft.Chip(
+                label=ft.Text(label, size=fs(13)),
+                on_delete=lambda _, n=name: self._clear_filter(n),
+                delete_icon_tooltip="Remove filter",
+                bgcolor=ft.Colors.PRIMARY_CONTAINER,
+            )
+            for name, label in active
+        ]
+        self.filter_chips.visible = bool(active)
+
     def refresh(self) -> None:
         current_month = self.ctx.service.current_month()
         if not self._month_touched and self.month_filter.value != current_month:
@@ -173,11 +235,19 @@ class TransactionsView:
             # payments recorded after midnight do not disappear under last month's filter.
             self.month_filter.value = current_month
         self._sync_filter_options()
+        self._sync_filter_chips()
         transactions = self._current_transactions()
+        groups = collapse_splits(transactions)
         if transactions:
+            # Callbacks receive a real ledger row (the first part), never the display summary.
             self.list_column.controls = [
-                transaction_row(t, self.open_editor, self._confirm_delete, on_open_receipt=self._open_receipt)
-                for t in transactions
+                transaction_row(
+                    parts[0] if len(parts) == 1 else split_summary(parts),
+                    lambda _, tx=parts[0]: self.open_editor(tx),
+                    lambda _, tx=parts[0]: self._delete(tx),
+                    on_open_receipt=lambda shown: self._open_receipt(shown),
+                )
+                for parts in groups
             ]
         else:
             self.list_column.controls = [
@@ -191,7 +261,7 @@ class TransactionsView:
         income = sum(t.amount_cents for t in transactions if t.type == TransactionType.INCOME)
         spending = sum(t.amount_cents * -t.flow_sign for t in transactions if t.type in (TransactionType.EXPENSE, TransactionType.REFUND))
         self.footer.controls = [
-            ft.Text(f"{len(transactions)} transaction(s)", color=ft.Colors.ON_SURFACE_VARIANT, expand=True),
+            ft.Text(f"{len(groups)} transaction(s)", color=ft.Colors.ON_SURFACE_VARIANT, expand=True),
             ft.Text(f"Income {format_money(income)}", color=INCOME_COLOR, weight=ft.FontWeight.W_600),
             ft.Text(
                 f"Spending {format_money(spending)}",
@@ -237,21 +307,33 @@ class TransactionsView:
         except (OSError, ReceiptReadError) as exc:
             self.ctx.notify(f"Could not open the receipt: {exc}", error=True)
 
-    def _confirm_delete(self, tx: Transaction) -> None:
-        def delete() -> None:
-            self.ctx.repo.delete_transaction(tx.id)
-            self.ctx.notify("Transaction deleted")
+    def _delete(self, tx: Transaction) -> None:
+        """Delete at once and offer Undo, instead of asking first.
+
+        A split purchase is deleted, and restored, as a whole.
+        """
+        parts = self.ctx.repo.split_parts(tx)
+        self.ctx.repo.delete_transactions([part.id for part in parts])
+
+        def undo() -> None:
+            try:
+                self.ctx.repo.restore_transactions(parts)
+            except RepositoryError as exc:
+                self.ctx.notify(f"Could not restore the transaction: {exc}", error=True)
+                return
+            self.ctx.notify("Transaction restored")
             self.ctx.data_changed()
 
-        name = tx.description or tx.category_name or (
-            "Adjustment" if tx.type == TransactionType.ADJUSTMENT else f"Transfer to {tx.transfer_account_name}"
+        name = tx.description or (
+            "Adjustment"
+            if tx.type == TransactionType.ADJUSTMENT
+            else f"Transfer to {tx.transfer_account_name}"
+            if tx.type == TransactionType.TRANSFER
+            else (tx.category_name if len(parts) == 1 else "Split purchase") or "Transaction"
         )
-        confirm_dialog(
-            self.ctx.page,
-            "Delete transaction?",
-            f"{name} ({format_money(tx.amount_cents)}) will be permanently removed.",
-            delete,
-        )
+        total = sum(part.amount_cents for part in parts)
+        self.ctx.offer_undo(f"Deleted {name} ({format_money(total)})", undo)
+        self.ctx.data_changed()
 
     async def _export(self, _: ft.Event) -> None:
         transactions = self._current_transactions()
@@ -343,7 +425,12 @@ class TransactionEditor:
         self.type = tx.type if tx else (preset_type or TransactionType.EXPENSE)
         self.is_adjustment = self.type == TransactionType.ADJUSTMENT
         accounts = ctx.repo.list_accounts()
-        amount_cents = tx.amount_cents if tx else preset_amount_cents
+        # Every stored row of this purchase: one for a plain transaction, several for a split.
+        self.parts = ctx.repo.split_parts(tx) if tx and tx.id else []
+        self.split_rows: list[tuple[ft.Dropdown, ft.TextField]] = []
+        amount_cents = sum(p.amount_cents for p in self.parts) if len(self.parts) > 1 else (
+            tx.amount_cents if tx else preset_amount_cents
+        )
 
         self.type_toggle = ft.SegmentedButton(
             selected=[self.type.value],
@@ -364,6 +451,7 @@ class TransactionEditor:
             keyboard_type=ft.KeyboardType.NUMBER,
             autofocus=True,
             on_submit=self._save,
+            on_change=lambda _: self._refresh_split(),
             expand=True,
         )
         self.amount_row = ft.Row(
@@ -436,10 +524,36 @@ class TransactionEditor:
         )
         self._attach_dialog_open = False
         self.account_row = ft.Row(spacing=12)
+        self.split_button = ft.TextButton(
+            content="Split across categories",
+            icon=ft.Icons.CALL_SPLIT,
+            tooltip="Divide this amount between two or more categories",
+            on_click=lambda _: self._start_split(),
+        )
+        self.split_list = ft.Column(spacing=8)
+        self.split_remaining = ft.Text(size=fs(13), weight=ft.FontWeight.W_600)
+        self.split_section = ft.Column(
+            [
+                ft.Text("Split", weight=ft.FontWeight.W_600),
+                self.split_list,
+                ft.Row(
+                    [
+                        ft.TextButton(content="Add split", icon=ft.Icons.ADD, on_click=lambda _: self._add_split_row()),
+                        self.split_remaining,
+                    ],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                ),
+            ],
+            spacing=8,
+            visible=False,
+        )
         if self.is_adjustment:
             self._setup_adjustment()
         else:
             self._load_categories(selected=tx.category_id if tx else None)
+            if len(self.parts) > 1:
+                for part in self.parts:
+                    self._add_split_row(part.category_id, part.amount_cents)
             self._apply_type()
 
         self.dialog = ft.AlertDialog(
@@ -454,6 +568,8 @@ class TransactionEditor:
                         self.amount_row,
                         self.account_row,
                         self.category,
+                        self.split_button,
+                        self.split_section,
                         self.date,
                         self.description,
                         self.receipt_section,
@@ -463,6 +579,7 @@ class TransactionEditor:
                     horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                 ),
             ),
+            scrollable=True,
             actions=[
                 ft.TextButton(content="Cancel", on_click=lambda _: ctx.page.pop_dialog()),
                 ft.FilledButton(content="Save", icon=ft.Icons.CHECK, on_click=self._save),
@@ -502,16 +619,145 @@ class TransactionEditor:
         self.account_row.controls = [self.account]
         self.account.label = "Account"
         self.amount.keyboard_type = ft.KeyboardType.TEXT
+        self.split_button.visible = False
+        self.split_section.visible = False
 
     def _load_categories(self, selected: int | None = None) -> None:
         category_type = self.type.category_type
         categories = self.ctx.repo.list_categories(category_type) if category_type else []
         self.category.options = [ft.DropdownOption(key=str(c.id), text=c.name) for c in categories]
         self.category.value = self._pick(self.category.options, selected)
+        keys = {option.key for option in self.category.options}
+        for dropdown, _ in self.split_rows:
+            dropdown.options = list(self.category.options)
+            if dropdown.value not in keys:
+                dropdown.value = None
+
+    # ---------- split ----------
+    @property
+    def is_split(self) -> bool:
+        return len(self.split_rows) > 1
+
+    def _can_split(self) -> bool:
+        """Debt and goal payments update other records, so they stay a single row."""
+        linked = bool(self.tx and (self.tx.debt_id is not None or self.tx.goal_id is not None))
+        return self.type.category_type is not None and not linked
+
+    def _total_cents(self) -> int:
+        try:
+            return parse_money(self.amount.value)
+        except ValueError:
+            return 0
+
+    @staticmethod
+    def _cents(field: ft.TextField) -> int:
+        try:
+            return parse_money(field.value) if (field.value or "").strip() else 0
+        except ValueError:
+            return 0
+
+    def _start_split(self) -> None:
+        """Turn a single-category amount into two parts: the chosen category, and the rest."""
+        selected = int(self.category.value) if self.category.value else None
+        self._add_split_row(selected, self._total_cents())
+        self._add_split_row()
+
+    def _add_split_row(self, category_id: int | None = None, amount_cents: int | None = None) -> None:
+        if amount_cents is None:
+            # A new part starts with whatever is still unassigned.
+            amount_cents = max(0, self._total_cents() - sum(self._cents(field) for _, field in self.split_rows))
+        used = {dropdown.value for dropdown, _ in self.split_rows}
+        value = str(category_id) if category_id is not None else next(
+            (option.key for option in self.category.options if option.key not in used), None
+        )
+        dropdown = ft.Dropdown(label="Category", options=list(self.category.options), value=value, expand=True, dense=True)
+        field = ft.TextField(
+            label="Amount",
+            value=f"{amount_cents / 100:.2f}" if amount_cents else "",
+            keyboard_type=ft.KeyboardType.NUMBER,
+            width=130,
+            dense=True,
+            text_align=ft.TextAlign.RIGHT,
+            on_change=lambda _: self._refresh_split(),
+            on_submit=self._save,
+        )
+        self.split_rows.append((dropdown, field))
+        self._render_split()
+
+    def _remove_split_row(self, row: tuple[ft.Dropdown, ft.TextField]) -> None:
+        self.split_rows.remove(row)
+        if len(self.split_rows) == 1:
+            # One part left is an ordinary transaction again.
+            [(dropdown, _)] = self.split_rows
+            self.category.value = dropdown.value or self.category.value
+            self.split_rows.clear()
+        self._render_split()
+
+    def _render_split(self) -> None:
+        self.split_list.controls = [
+            ft.Row(
+                [
+                    row[0],
+                    row[1],
+                    ft.IconButton(ft.Icons.CLOSE, tooltip="Remove this part", on_click=lambda _, r=row: self._remove_split_row(r)),
+                ],
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            )
+            for row in self.split_rows
+        ]
+        allowed = self._can_split()
+        self.split_section.visible = allowed and self.is_split
+        self.split_button.visible = allowed and not self.is_split
+        self.category.visible = self.type.category_type is not None and not self.is_split
+        self._refresh_split()
+
+    def _refresh_split(self) -> None:
+        if not self.is_split:
+            return
+        left = self._total_cents() - sum(self._cents(field) for _, field in self.split_rows)
+        if left == 0 and any(self._cents(field) == 0 for _, field in self.split_rows):
+            self.split_remaining.value = "Enter an amount for each part"
+            self.split_remaining.color = EXPENSE_COLOR
+        elif left == 0 and self._total_cents() > 0:
+            self.split_remaining.value = "Fully assigned"
+            self.split_remaining.color = INCOME_COLOR
+        else:
+            self.split_remaining.value = (
+                f"{format_money(left)} left to assign" if left > 0 else f"{format_money(-left)} over the amount"
+            )
+            self.split_remaining.color = EXPENSE_COLOR
+
+    def _validate_split(self, total_cents: int | None) -> bool:
+        """Every part needs a category of its own and an amount, and the parts must add up."""
+        valid = True
+        seen: set[str] = set()
+        assigned = 0
+        for dropdown, field in self.split_rows:
+            dropdown.error_text = None
+            field.error = None
+            if not dropdown.value:
+                dropdown.error_text = "Select a category"
+                valid = False
+            elif dropdown.value in seen:
+                dropdown.error_text = "Already used above"
+                valid = False
+            seen.add(dropdown.value)
+            try:
+                assigned += parse_money(field.value)
+            except ValueError as exc:
+                field.error = str(exc)
+                valid = False
+        if valid and total_cents is not None and assigned != total_cents:
+            self.amount.error = f"The parts add up to {format_money(assigned)}"
+            valid = False
+        return valid
 
     def _apply_type(self) -> None:
         is_transfer = self.type == TransactionType.TRANSFER
-        self.category.visible = not is_transfer
+        if is_transfer:
+            self.split_rows.clear()
+        self._render_split()
         self.to_account.visible = is_transfer
         self.account_row.controls = [self.account, self.to_account] if is_transfer else [self.account]
         self.account.label = {
@@ -601,6 +847,9 @@ class TransactionEditor:
             if not self.to_account.value or self.to_account.value == self.account.value:
                 self.to_account.error_text = "Choose a different account"
                 valid = False
+        elif self.is_split:
+            self.category.error_text = None
+            valid = self._validate_split(amount if self.amount.error is None else None) and valid
         elif not self.category.value:
             self.category.error_text = "Select a category (create one on the Categories page)"
             valid = False
@@ -610,23 +859,51 @@ class TransactionEditor:
             self.dialog.update()
             return
 
-        tx = Transaction(
-            id=self.tx.id if self.tx else None,
-            amount_cents=amount,
-            type=self.type,
-            category_id=None if (is_transfer or is_adjustment) else int(self.category.value),
-            occurred_on=occurred,
-            description=self.description.value or "",
-            account_id=int(self.account.value),
-            transfer_account_id=int(self.to_account.value) if is_transfer else None,
-            goal_id=self.tx.goal_id if self.tx else None,
-            debt_id=self.tx.debt_id if self.tx else None,
-        )
+        was_split = len(self.parts) > 1
         try:
-            if tx.id:
-                self.ctx.repo.update_transaction(tx)
+            if self.is_split or was_split:
+                # Parts are ordinary rows sharing a group, so they are replaced as a set.
+                shares = (
+                    [(int(dropdown.value), parse_money(field.value)) for dropdown, field in self.split_rows]
+                    if self.is_split
+                    else [(int(self.category.value), amount)]
+                )
+                origin = self.parts[0] if self.parts else None
+                receipt = next((part.receipt_path for part in self.parts if part.receipt_path), None)
+                parts = [
+                    Transaction(
+                        amount_cents=cents,
+                        type=self.type,
+                        category_id=category_id,
+                        occurred_on=occurred,
+                        description=self.description.value or "",
+                        account_id=int(self.account.value),
+                        statement_id=origin.statement_id if origin else None,
+                        import_ref=origin.import_ref if origin else None,
+                        source=origin.source if origin else "manual",
+                        receipt_path=receipt if index == 0 else None,
+                        confirmation_number=origin.confirmation_number if origin and index == 0 else None,
+                    )
+                    for index, (category_id, cents) in enumerate(shares)
+                ]
+                self.ctx.repo.save_split(parts, replace_ids=[part.id for part in self.parts])
             else:
-                self.ctx.repo.add_transaction(tx)
+                tx = Transaction(
+                    id=self.tx.id if self.tx else None,
+                    amount_cents=amount,
+                    type=self.type,
+                    category_id=None if (is_transfer or is_adjustment) else int(self.category.value),
+                    occurred_on=occurred,
+                    description=self.description.value or "",
+                    account_id=int(self.account.value),
+                    transfer_account_id=int(self.to_account.value) if is_transfer else None,
+                    goal_id=self.tx.goal_id if self.tx else None,
+                    debt_id=self.tx.debt_id if self.tx else None,
+                )
+                if tx.id:
+                    self.ctx.repo.update_transaction(tx)
+                else:
+                    self.ctx.repo.add_transaction(tx)
         except RepositoryError as exc:
             self.ctx.notify(str(exc), error=True)
             return

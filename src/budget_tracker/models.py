@@ -226,6 +226,7 @@ class Transaction:
     receipt_path: str | None = None  # stored receipt image, relative to the app data folder
     source: str = "manual"  # how the row entered the ledger: manual, import, receipt or bill
     confirmation_number: str | None = None  # bill payment reference, e.g. the bank's confirmation
+    split_group: int | None = None  # shared by the rows of one purchase split across categories
 
     @property
     def flow_sign(self) -> int:

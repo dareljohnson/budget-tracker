@@ -8,7 +8,7 @@ import flet as ft
 
 from ...formatting import format_money, month_label, short_month_label
 from ...models import BudgetProgress, CategoryTotal, DailySpend, MonthTotal
-from ...services import DashboardData
+from ...services import DashboardData, OnboardingState
 from ..components import (
     MonthSelector,
     account_avatar,
@@ -29,9 +29,19 @@ CHART_CARD_HEIGHT = 300
 
 
 class DashboardView:
-    def __init__(self, ctx: AppContext, on_view_bills: Callable[[], None] | None = None) -> None:
+    def __init__(
+        self,
+        ctx: AppContext,
+        on_view_bills: Callable[[], None] | None = None,
+        on_view_category: Callable[[int, str], None] | None = None,
+        on_onboarding: Callable[[str], None] | None = None,
+    ) -> None:
         self.ctx = ctx
         self.on_view_bills = on_view_bills
+        # Drill-down: (category id, month) -> that category's transactions.
+        self.on_view_category = on_view_category
+        # First-run checklist: "accounts", "transaction", "import" or "budgets".
+        self.on_onboarding = on_onboarding
         self.month_selector = MonthSelector(ctx.service.current_month(), lambda _: self.refresh())
         self.kpis = ft.ResponsiveRow(spacing=GAP, run_spacing=GAP)
         self.body = ft.Column(spacing=GAP)
@@ -52,10 +62,13 @@ class DashboardView:
     def refresh(self) -> None:
         data = self.ctx.service.dashboard(self.month_selector.month)
         self.kpis.controls = self._kpis(data).controls
+        select = (lambda category_id: self.on_view_category(category_id, data.month)) if self.on_view_category else None
+        onboarding = self.ctx.service.onboarding() if self.on_onboarding else None
         self.body.controls = [
+            *([card(self._welcome(onboarding))] if onboarding is not None else []),
             ft.ResponsiveRow(
                 [
-                    card(self._breakdown(data.expense_by_category), col={"xs": 12, "lg": 6}, height=CHART_CARD_HEIGHT),
+                    card(self._breakdown(data.expense_by_category, select), col={"xs": 12, "lg": 6}, height=CHART_CARD_HEIGHT),
                     card(self._trend(data.trend), col={"xs": 12, "lg": 6}, height=CHART_CARD_HEIGHT),
                 ],
                 spacing=GAP,
@@ -64,7 +77,7 @@ class DashboardView:
             ft.ResponsiveRow(
                 [
                     ft.Column(
-                        [card(self._upcoming(data)), card(self._accounts(data)), card(self._budget_alerts(data.budgets))],
+                        [card(self._upcoming(data)), card(self._accounts(data)), card(self._budget_alerts(data.budgets, select))],
                         spacing=GAP,
                         col={"xs": 12, "lg": 6},
                     ),
@@ -100,8 +113,116 @@ class DashboardView:
             run_spacing=GAP,
         )
 
+    def _welcome(self, state: OnboardingState) -> ft.Column:
+        """First-run checklist. It disappears when every step is done or the owner skips it."""
+
+        def dismiss(_: ft.Event) -> None:
+            self.ctx.service.dismiss_onboarding()
+            self.ctx.data_changed()
+
+        def step(number: int, done: bool, title: str, hint: str, actions: list[tuple[str, str]]) -> ft.Row:
+            marker = (
+                ft.Icon(ft.Icons.CHECK_CIRCLE, color=INCOME_COLOR, size=fs(28))
+                if done
+                else ft.Container(
+                    ft.Text(str(number), weight=ft.FontWeight.BOLD, color=ft.Colors.ON_PRIMARY_CONTAINER),
+                    width=fs(28),
+                    height=fs(28),
+                    border_radius=fs(14),
+                    bgcolor=ft.Colors.PRIMARY_CONTAINER,
+                    alignment=ft.Alignment.CENTER,
+                )
+            )
+            trailing: list[ft.Control] = (
+                [ft.Text("Done", color=INCOME_COLOR, weight=ft.FontWeight.W_600)]
+                if done
+                else [
+                    ft.FilledTonalButton(content=label, on_click=lambda _, key=key: self.on_onboarding(key))
+                    for label, key in actions
+                ]
+            )
+            return ft.Row(
+                [
+                    marker,
+                    ft.Column(
+                        [
+                            ft.Text(title, size=fs(15), weight=ft.FontWeight.W_600),
+                            ft.Text(hint, size=fs(13), color=ft.Colors.ON_SURFACE_VARIANT),
+                        ],
+                        spacing=0,
+                        expand=True,
+                    ),
+                    *trailing,
+                ],
+                spacing=14,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            )
+
+        return ft.Column(
+            [
+                ft.Row(
+                    [
+                        ft.Column(
+                            [
+                                ft.Text("Welcome to Budget Tracker", size=fs(20), weight=ft.FontWeight.BOLD),
+                                ft.Text(
+                                    f"Three steps to a useful dashboard · {state.done_count} of 3 done",
+                                    size=fs(13),
+                                    color=ft.Colors.ON_SURFACE_VARIANT,
+                                ),
+                            ],
+                            spacing=2,
+                            expand=True,
+                        ),
+                        ft.TextButton(content="Skip for now", on_click=dismiss),
+                    ]
+                ),
+                ft.ProgressBar(
+                    value=state.done_count / 3,
+                    bar_height=6,
+                    border_radius=3,
+                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                ),
+                step(
+                    1,
+                    state.accounts_done,
+                    "Set up your accounts",
+                    "Rename the starter accounts, add your own, and enter what each one holds today",
+                    [("Open Accounts", "accounts")],
+                ),
+                step(
+                    2,
+                    state.transactions_done,
+                    "Record your first transactions",
+                    "Add one by hand, or import a bank statement and review it before it is saved",
+                    [("Add transaction", "transaction"), ("Import statement", "import")],
+                ),
+                step(
+                    3,
+                    state.budgets_done,
+                    "Set monthly budgets",
+                    "Give your main spending categories a monthly limit",
+                    [("Open Budgets", "budgets")],
+                ),
+            ],
+            spacing=14,
+        )
+
     @staticmethod
-    def _breakdown(totals: list[CategoryTotal]) -> ft.Column:
+    def _drill_row(row: ft.Control, label: str, on_click: Callable[[], None] | None) -> ft.Control:
+        """Make a summary row open its transactions; without a handler the row is left as it is."""
+        if on_click is None:
+            return row
+        return ft.Container(
+            row,
+            border_radius=8,
+            ink=True,
+            tooltip=f"Show {label} transactions",
+            on_click=lambda _: on_click(),
+        )
+
+    @staticmethod
+    def _breakdown(totals: list[CategoryTotal], on_select: Callable[[int], None] | None = None) -> ft.Column:
         header = section_title("Spending by Category")
         if not totals:
             return ft.Column([header, empty_state(ft.Icons.PIE_CHART_OUTLINE, "No spending yet", "Expenses for this month will appear here.")])
@@ -112,7 +233,15 @@ class DashboardView:
         if denominator:
             stacked = ft.Container(
                 content=ft.Row(
-                    [ft.Container(bgcolor=readable(t.color), expand=max(1, round(t.total_cents / denominator * 1000)), tooltip=t.name) for t in positive],
+                    [
+                        ft.Container(
+                            bgcolor=readable(t.color),
+                            expand=max(1, round(t.total_cents / denominator * 1000)),
+                            tooltip=t.name,
+                            on_click=(lambda _, cid=t.category_id: on_select(cid)) if on_select else None,
+                        )
+                        for t in positive
+                    ],
                     spacing=2,
                 ),
                 height=14,
@@ -120,20 +249,24 @@ class DashboardView:
                 clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
             )
         legend = [
-            ft.Row(
-                [
-                    ft.Container(width=10, height=10, border_radius=5, bgcolor=readable(t.color)),
-                    ft.Text(t.name, expand=True, size=fs(13)),
-                    ft.Text(
-                        f"{t.total_cents / denominator:.0%}" if denominator and t.total_cents > 0 else "—",
-                        size=fs(13),
-                        color=ft.Colors.ON_SURFACE_VARIANT,
-                        width=44,
-                        text_align=ft.TextAlign.RIGHT,
-                    ),
-                    ft.Text(format_money(t.total_cents), size=fs(13), weight=ft.FontWeight.W_600, width=100, text_align=ft.TextAlign.RIGHT),
-                ],
-                spacing=10,
+            DashboardView._drill_row(
+                ft.Row(
+                    [
+                        ft.Container(width=10, height=10, border_radius=5, bgcolor=readable(t.color)),
+                        ft.Text(t.name, expand=True, size=fs(13)),
+                        ft.Text(
+                            f"{t.total_cents / denominator:.0%}" if denominator and t.total_cents > 0 else "—",
+                            size=fs(13),
+                            color=ft.Colors.ON_SURFACE_VARIANT,
+                            width=44,
+                            text_align=ft.TextAlign.RIGHT,
+                        ),
+                        ft.Text(format_money(t.total_cents), size=fs(13), weight=ft.FontWeight.W_600, width=100, text_align=ft.TextAlign.RIGHT),
+                    ],
+                    spacing=10,
+                ),
+                t.name,
+                (lambda cid=t.category_id: on_select(cid)) if on_select else None,
             )
             for t in totals[:6]
         ]
@@ -244,7 +377,7 @@ class DashboardView:
         return ft.Column([header, *rows], spacing=10)
 
     @staticmethod
-    def _budget_alerts(budgets: list[BudgetProgress]) -> ft.Column:
+    def _budget_alerts(budgets: list[BudgetProgress], on_select: Callable[[int], None] | None = None) -> ft.Column:
         header = section_title("Budget Health")
         if not budgets:
             return ft.Column([header, empty_state(ft.Icons.TRACK_CHANGES, "No budgets set", "Create budgets on the Budgets page to track your limits.")])
@@ -252,17 +385,21 @@ class DashboardView:
         for b in sorted(budgets, key=lambda x: x.ratio, reverse=True)[:6]:
             color = {"over": EXPENSE_COLOR, "warning": WARNING_COLOR}.get(b.status, INCOME_COLOR)
             rows.append(
-                ft.Column(
-                    [
-                        ft.Row(
-                            [
-                                ft.Text(b.category_name, size=fs(13), weight=ft.FontWeight.W_500, expand=True),
-                                ft.Text(f"{format_money(b.spent_cents)} / {format_money(b.limit_cents)}", size=fs(13), color=ft.Colors.ON_SURFACE_VARIANT),
-                            ]
-                        ),
-                        ft.ProgressBar(value=min(b.ratio, 1.0), color=color, bgcolor=ft.Colors.with_opacity(0.15, color), bar_height=8, border_radius=4),
-                    ],
-                    spacing=6,
+                DashboardView._drill_row(
+                    ft.Column(
+                        [
+                            ft.Row(
+                                [
+                                    ft.Text(b.category_name, size=fs(13), weight=ft.FontWeight.W_500, expand=True),
+                                    ft.Text(f"{format_money(b.spent_cents)} / {format_money(b.limit_cents)}", size=fs(13), color=ft.Colors.ON_SURFACE_VARIANT),
+                                ]
+                            ),
+                            ft.ProgressBar(value=min(b.ratio, 1.0), color=color, bgcolor=ft.Colors.with_opacity(0.15, color), bar_height=8, border_radius=4),
+                        ],
+                        spacing=6,
+                    ),
+                    b.category_name,
+                    (lambda cid=b.category_id: on_select(cid)) if on_select else None,
                 )
             )
         over = sum(1 for b in budgets if b.status == "over")

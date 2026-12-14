@@ -4,7 +4,9 @@ A personal budget tracker desktop app built with **Python 3.13**, **[Flet](https
 
 ## Features
 
-- **Dashboard**: net worth across all accounts, monthly income and spending, savings rate, spending by category, a six-month income vs. spending trend, account balances, budget health, recent activity, and the five days in the selected month with the highest net spending. The four summary cards stay pinned above the scrolling page.
+- **Navigation and shortcuts**: pages are grouped on the rail into **Overview** (Dashboard, Year, Reports), **Money** (Transactions, Accounts, Bills) and **Planning** (Budgets, Goals, Debts); Categories opens from **Settings → Categories & rules**. The rail collapses to icons from the double arrow at its foot, and automatically in a window narrower than about 1100 px. **Ctrl+K** opens a command palette for pages and actions, **Ctrl+N** starts a transaction, **Ctrl+1…9** switch pages, and **Ctrl+Z** undoes the transaction you just deleted.
+- **First-run checklist**: a new, empty ledger shows a Welcome card on the Dashboard with three steps — accounts, first transactions, budgets — that tick off as you go. It never appears for a ledger that already has data.
+- **Dashboard**: click a category under Spending by Category or Budget Health to open its transactions for that month. Also shows net worth across all accounts, monthly income and spending, savings rate, spending by category, a six-month income vs. spending trend, account balances, budget health, recent activity, and the five days in the selected month with the highest net spending. The four summary cards stay pinned above the scrolling page.
 - **Accounts**: checking, savings, credit card, cash, real estate, and other accounts, each with a live balance. A **Cash** account can record where the money is kept — for example a home safe, wallet, or safe deposit box — and the location appears on its card. A **Real Estate** account holds a property's market value; **Other** accounts hold investments, vehicles, and anything else you own. Each asset account is marked **Liquid** or **Non-liquid**; checking, savings, and cash are liquid by default, and an Other account can be marked liquid if it can be spent quickly. Credit cards show the amount owed, and **Pay card** records a payment from your checking account. A card can also record its **statement closing day** and **grace period**; the card shows the next statement date, estimated payment due date, and **credit utilization**, while the Debts summary shows overall card utilization. The Net Worth, Liquid Assets, Other Assets and Debts cards stay pinned while the account grid scrolls.
 - **Goals**: savings targets with progress, a fixed monthly plan, and contributions recorded as transfers.
 - **Debts**: credit cards, auto, student, personal, mortgage and other debts, with a payoff planner and a personal line-of-credit velocity plan
@@ -21,7 +23,9 @@ A personal budget tracker desktop app built with **Python 3.13**, **[Flet](https
   - **Transfer**: money moved between your own accounts, e.g. a credit card payment or moving money to savings. Transfers change balances but are **not** counted as income or spending, so card purchases aren't counted twice.
   - **Adjustment**: a signed correction recorded from a balance check. It changes the account balance only and is excluded from income, spending, and budgets.
 
-  Search and filter by type, account, category, or month, and export the current view to CSV. The search and filter bar stays pinned while the transaction list scrolls.
+  An expense, income or refund can be **split across categories**: each part counts toward its own category in budgets and reports, and the list shows the purchase as one row. **Delete** acts at once and offers **Undo** for a few seconds instead of asking first.
+
+  Search and filter by type, account, category, or month, and export the current view to CSV. Active filters also show as removable chips. The search and filter bar stays pinned while the transaction list scrolls.
 - **JMD → USD conversion**: convert Jamaican dollars at the current daily rate from the Transactions page or beside a transaction's amount. The rate is cached for 12 hours, can be entered manually when offline, and only the converted USD amount is stored in the ledger. See [Converting JMD to USD](#converting-jmd-to-usd).
 - **Statement import**: import a US checking or savings statement, or a Wise USD account statement — a text PDF, a scanned PDF, or a PNG/JPEG photo — from the Transactions page. The file is parsed locally, with OCR when it has no usable text layer, and verified against the statement's own summary totals or running balance; nothing is written until you review it. When exactly one saved account number ending matches, that account is preselected, and a mismatch blocks the import. Each row has its own type, category, and (for transfers) destination account; a category can be applied to all selected rows at once, duplicate rows are flagged and left unchecked, and an opening balance can be set when the account has no earlier history. You can also remember the account's last four digits and save a category rule from a row. **Imported statements…** lets you undo an import. See [Importing bank statements](#importing-bank-statements) for the supported files and limits.
 - **Excel export**: **Export Excel** on the Transactions screen, or **Excel workbook** on the Reports page, saves a full `.xlsx` workbook with live formulas. It opens in Microsoft Excel, Apple Numbers, Google Sheets, and LibreOffice. See [Excel workbook](#excel-workbook).
@@ -99,7 +103,7 @@ src/budget_tracker/
   reminders.py     due-bill check + Windows toast/SMS (for Task Scheduler)
   sms.py           carrier email-to-SMS gateways and SMTP delivery
   currency.py      JMD/USD live rate, cache, and conversion
-  main.py          Flet app shell (navigation rail, theme)
+  main.py          Flet app shell (views, shortcuts, settings, startup alerts)
   ui/              theme, shared components, views
 src/main.py        entry point for `flet build` (native installers)
 src/assets/        app icon

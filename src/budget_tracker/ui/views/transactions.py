@@ -237,6 +237,7 @@ class TransactionsView:
         self._sync_filter_options()
         self._sync_filter_chips()
         transactions = self._current_transactions()
+        groups = collapse_splits(transactions)
         if transactions:
             # Callbacks receive a real ledger row (the first part), never the display summary.
             self.list_column.controls = [
@@ -246,7 +247,7 @@ class TransactionsView:
                     lambda _, tx=parts[0]: self._delete(tx),
                     on_open_receipt=lambda shown: self._open_receipt(shown),
                 )
-                for parts in collapse_splits(transactions)
+                for parts in groups
             ]
         else:
             self.list_column.controls = [
@@ -260,7 +261,7 @@ class TransactionsView:
         income = sum(t.amount_cents for t in transactions if t.type == TransactionType.INCOME)
         spending = sum(t.amount_cents * -t.flow_sign for t in transactions if t.type in (TransactionType.EXPENSE, TransactionType.REFUND))
         self.footer.controls = [
-            ft.Text(f"{len(transactions)} transaction(s)", color=ft.Colors.ON_SURFACE_VARIANT, expand=True),
+            ft.Text(f"{len(groups)} transaction(s)", color=ft.Colors.ON_SURFACE_VARIANT, expand=True),
             ft.Text(f"Income {format_money(income)}", color=INCOME_COLOR, weight=ft.FontWeight.W_600),
             ft.Text(
                 f"Spending {format_money(spending)}",
@@ -715,7 +716,10 @@ class TransactionEditor:
         if not self.is_split:
             return
         left = self._total_cents() - sum(self._cents(field) for _, field in self.split_rows)
-        if left == 0 and self._total_cents() > 0:
+        if left == 0 and any(self._cents(field) == 0 for _, field in self.split_rows):
+            self.split_remaining.value = "Enter an amount for each part"
+            self.split_remaining.color = EXPENSE_COLOR
+        elif left == 0 and self._total_cents() > 0:
             self.split_remaining.value = "Fully assigned"
             self.split_remaining.color = INCOME_COLOR
         else:

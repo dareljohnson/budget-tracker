@@ -1247,7 +1247,7 @@ class TestEditors(unittest.TestCase):
     def test_nav_indices_stay_in_sync_with_budgets(self):
         from budget_tracker import main as shell
 
-        self.assertEqual(shell.BUDGETS_INDEX, 8)
+        self.assertEqual(shell.BUDGETS_INDEX, 6)
         self.assertEqual(shell.NAV_ITEMS[shell.BUDGETS_INDEX][0], "Budgets")
 
     def test_year_view_keeps_summary_tiles_pinned(self):
@@ -1539,7 +1539,7 @@ class TestEditors(unittest.TestCase):
 
     def test_nav_indices_stay_in_sync_with_goals(self):
         from budget_tracker import main as shell
-        self.assertEqual(shell.NAV_ITEMS[5][0], "Goals")
+        self.assertEqual(shell.NAV_ITEMS[shell.GOALS_INDEX][0], "Goals")
         self.assertEqual(shell.NAV_ITEMS[shell.BILLS_INDEX][0], "Bills")
 
     def test_editing_a_goal_contribution_preserves_the_tag(self):
@@ -1664,7 +1664,7 @@ class TestEditors(unittest.TestCase):
 
     def test_nav_indices_stay_in_sync_with_debts(self):
         from budget_tracker import main as shell
-        self.assertEqual(shell.NAV_ITEMS[6][0], "Debts")
+        self.assertEqual(shell.NAV_ITEMS[shell.DEBTS_INDEX][0], "Debts")
         self.assertEqual(shell.NAV_ITEMS[shell.BILLS_INDEX][0], "Bills")
 
     def test_percent_parsing_and_formatting(self):

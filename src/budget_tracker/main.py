@@ -26,11 +26,12 @@ from .formatting import format_money
 from .repository import Repository
 from .services import BudgetService
 from .sms import SmsError, load_config, send_due_sms_for_today, send_velocity_sms
+from .models import TransactionType
 from .ui.context import AppContext
+from .ui.shell import NARROW_BELOW, NAV_GROUPS, Command, CommandPalette, NavRail
 from .ui.theme import (
     EXPENSE_COLOR,
     PRESETS,
-    SEED_COLOR,
     THEME_PRESET_SETTING,
     WARNING_COLOR,
     build_theme,
@@ -43,6 +44,7 @@ from .ui.views.backups import BackupsDialog
 from .ui.views.bills import BillsView, bill_avatar, status_chip
 from .ui.views.budgets import BudgetsView
 from .ui.views.categories import CategoriesView
+from .ui.views.currency import CurrencyConverterDialog
 from .ui.views.dashboard import DashboardView
 from .ui.views.debts import DebtsView
 from .ui.views.goals import GoalsView
@@ -56,26 +58,24 @@ log = logging.getLogger(__name__)
 THEME_SETTING = "theme_mode"
 TEXT_SIZE_SETTING = "text_scale"
 
-NAV_ITEMS = [
-    ("Dashboard", ft.Icons.DASHBOARD_OUTLINED, ft.Icons.DASHBOARD),
-    ("Year", ft.Icons.CALENDAR_MONTH_OUTLINED, ft.Icons.CALENDAR_MONTH),
-    ("Reports", ft.Icons.DESCRIPTION_OUTLINED, ft.Icons.DESCRIPTION),
-    ("Transactions", ft.Icons.RECEIPT_LONG_OUTLINED, ft.Icons.RECEIPT_LONG),
-    ("Accounts", ft.Icons.ACCOUNT_BALANCE_OUTLINED, ft.Icons.ACCOUNT_BALANCE),
-    ("Goals", ft.Icons.SAVINGS_OUTLINED, ft.Icons.SAVINGS),
-    ("Debts", ft.Icons.CREDIT_SCORE_OUTLINED, ft.Icons.CREDIT_SCORE),
-    ("Bills", ft.Icons.EVENT_NOTE_OUTLINED, ft.Icons.EVENT_NOTE),
-    ("Budgets", ft.Icons.TRACK_CHANGES_OUTLINED, ft.Icons.TRACK_CHANGES),
+# Every page, in view-index order: the rail pages first (grouped in ``ui.shell``), then the
+# two that open from Settings and the rail footer instead of taking a rail slot.
+NAV_ITEMS = [item for _, items in NAV_GROUPS for item in items] + [
     ("Categories", ft.Icons.CATEGORY_OUTLINED, ft.Icons.CATEGORY),
     ("Help", ft.Icons.HELP_OUTLINE, ft.Icons.HELP),
 ]
+RAIL_PAGE_COUNT = len(NAV_ITEMS) - 2
 REPORTS_INDEX = 2
 TRANSACTIONS_INDEX = 3
 ACCOUNTS_INDEX = 4
-BILLS_INDEX = 7
-BUDGETS_INDEX = 8
-DEBTS_INDEX = 6
+BILLS_INDEX = 5
+BUDGETS_INDEX = 6
+GOALS_INDEX = 7
+DEBTS_INDEX = 8
+CATEGORIES_INDEX = 9
 HELP_INDEX = 10
+NAV_COLLAPSED_SETTING = "nav_collapsed"
+MIN_WINDOW_WIDTH = 760
 ALERT_MAX_ROWS = 6
 AUTO_BACKUP_INTERVAL_SECONDS = 6 * 60 * 60
 DAY_CHECK_INTERVAL_SECONDS = 60
@@ -201,6 +201,24 @@ def _pinned_page(control: ft.Control) -> ft.Control:
     )
 
 
+def blocking_dialog_open(page: ft.Page) -> bool:
+    """Whether a dialog other than a snackbar is open, so shortcuts do not act underneath it."""
+    dialogs = getattr(getattr(page, "_dialogs", None), "controls", None) or []
+    return any(getattr(dialog, "open", False) and not isinstance(dialog, ft.SnackBar) for dialog in dialogs)
+
+
+def shortcut_action(key: str, *, ctrl: bool, page_count: int = RAIL_PAGE_COUNT) -> tuple[str, int | None] | None:
+    """Map a key press to a shell action: ("palette" | "add" | "undo", None) or ("page", index)."""
+    if not ctrl:
+        return None
+    key = (key or "").upper()
+    if key in ("K", "N", "Z"):
+        return ({"K": "palette", "N": "add", "Z": "undo"}[key], None)
+    if key.isdigit() and 1 <= int(key) <= page_count:
+        return ("page", int(key) - 1)
+    return None
+
+
 def apply_preset(page: ft.Page, repo: Repository, ctx: AppContext, name: str) -> None:
     """Apply a theme preset and refresh every view, including the bitmap cash-flow chart.
 
@@ -231,27 +249,65 @@ def main(page: ft.Page) -> None:
     page.padding = 0
     page.window.width = 1320
     page.window.height = 860
-    page.window.min_width = 900
+    page.window.min_width = MIN_WINDOW_WIDTH
     page.window.min_height = 640
     icon = _icon_path()
     page.window.icon = str(icon) if icon.is_file() else "assets/icon.ico"
 
+    current = 0
+    nav_pinned = repo.get_setting(NAV_COLLAPSED_SETTING) == "1"
+
+    def narrow() -> bool:
+        width = getattr(page, "width", None)
+        return bool(width) and width < NARROW_BELOW
+
+    def render_shell() -> None:
+        """Show the current view and bring the rail and page padding in line with the window."""
+        rail.render(
+            current if current < RAIL_PAGE_COUNT else None,
+            collapsed=nav_pinned or narrow(),
+            pinned=nav_pinned,
+        )
+        content.content = _pinned_page(views[current].control)
+        content.padding = ft.Padding.symmetric(horizontal=16 if narrow() else 32, vertical=24)
+
     def show_view(index: int) -> None:
-        rail.selected_index = index
-        content.content = _pinned_page(views[index].control)
+        nonlocal current
+        current = index
+        render_shell()
         page.update()
+
+    def view_category(category_id: int, month: str | None = None) -> None:
+        """Drill down from a summary to that category's transactions."""
+        views[TRANSACTIONS_INDEX].show_filtered(category_id=category_id, month=month)
+        show_view(TRANSACTIONS_INDEX)
+
+    def onboarding_step(step: str) -> None:
+        if step == "accounts":
+            show_view(ACCOUNTS_INDEX)
+        elif step == "budgets":
+            show_view(BUDGETS_INDEX)
+        elif step == "import":
+            import_statement()
+        else:
+            quick_add()
 
     def build_views() -> list:
         return [
-            DashboardView(ctx, on_view_bills=lambda: show_view(BILLS_INDEX)),
+            DashboardView(
+                ctx,
+                on_view_bills=lambda: show_view(BILLS_INDEX),
+                on_view_category=view_category,
+                on_onboarding=onboarding_step,
+            ),
             YearView(ctx, on_view_budgets=lambda: show_view(BUDGETS_INDEX)),
             ReportsView(ctx),
             TransactionsView(ctx),
             AccountsView(ctx),
-            GoalsView(ctx),
-            DebtsView(ctx),
             BillsView(ctx),
             BudgetsView(ctx),
+            GoalsView(ctx),
+            DebtsView(ctx),
             CategoriesView(ctx),
             HelpView(ctx),
         ]
@@ -262,9 +318,6 @@ def main(page: ft.Page) -> None:
         padding=ft.Padding.symmetric(horizontal=32, vertical=24),
         expand=True,
     )
-
-    def navigate(e: ft.Event[ft.NavigationRail]) -> None:
-        content.content = _pinned_page(views[e.control.selected_index].control)
 
     def apply_mode(dark: bool) -> None:
         page.theme_mode = ft.ThemeMode.DARK if dark else ft.ThemeMode.LIGHT
@@ -277,15 +330,37 @@ def main(page: ft.Page) -> None:
         current_preset = name
         apply_preset(page, repo, ctx, name)
 
-    def quick_add(_: ft.Event) -> None:
-        rail.selected_index = TRANSACTIONS_INDEX
-        content.content = _pinned_page(views[TRANSACTIONS_INDEX].control)
+    def quick_add(_: ft.Event | None = None) -> None:
+        show_view(TRANSACTIONS_INDEX)
         views[TRANSACTIONS_INDEX].open_editor()
 
-    def choose_settings(_: ft.Event) -> None:
+    def import_statement() -> None:
+        show_view(TRANSACTIONS_INDEX)
+        page.run_task(views[TRANSACTIONS_INDEX]._import_statement, None)
+
+    def scan_receipt() -> None:
+        show_view(TRANSACTIONS_INDEX)
+        page.run_task(views[TRANSACTIONS_INDEX]._scan_receipt, None)
+
+    def toggle_nav() -> None:
+        nonlocal nav_pinned
+        nav_pinned = not nav_pinned
+        repo.set_setting(NAV_COLLAPSED_SETTING, "1" if nav_pinned else "0")
+        render_shell()
+        page.update()
+
+    def undo() -> None:
+        if not ctx.undo_last():
+            ctx.notify("Nothing to undo")
+
+    def choose_settings(_: ft.Event | None = None) -> None:
         def open_backups(_: ft.Event) -> None:
             page.pop_dialog()
             BackupsDialog(ctx).open()
+
+        def open_categories(_: ft.Event) -> None:
+            page.pop_dialog()
+            show_view(CATEGORIES_INDEX)
 
         def open_help(_: ft.Event) -> None:
             page.pop_dialog()
@@ -342,6 +417,11 @@ def main(page: ft.Page) -> None:
                             ft.Divider(),
                             ft.Text("Data", weight=ft.FontWeight.W_600),
                             ft.OutlinedButton(
+                                content="Categories & rules",
+                                icon=ft.Icons.CATEGORY_OUTLINED,
+                                on_click=open_categories,
+                            ),
+                            ft.OutlinedButton(
                                 content="Backups",
                                 icon=ft.Icons.BACKUP,
                                 on_click=open_backups,
@@ -364,70 +444,103 @@ def main(page: ft.Page) -> None:
             )
         )
 
-    settings_button = ft.IconButton(
-        icon=ft.Icons.SETTINGS_OUTLINED,
-        tooltip="Settings",
-        on_click=choose_settings,
-    )
-
-    rail = ft.NavigationRail(
-        selected_index=0,
-        label_type=ft.NavigationRailLabelType.ALL,
-        min_width=120,
-        group_alignment=-0.85,
-        scrollable=True,
-        pin_leading_to_top=True,
-        pin_trailing_to_bottom=True,
-        indicator_color=ft.Colors.PRIMARY_CONTAINER,
-        selected_label_text_style=ft.TextStyle(
-            color=ft.Colors.ON_PRIMARY_CONTAINER, weight=ft.FontWeight.BOLD
-        ),
-        leading=ft.Column(
-            [
-                ft.Container(
-                    content=ft.Icon(ft.Icons.ACCOUNT_BALANCE_WALLET, color=ft.Colors.ON_PRIMARY, size=fs(26)),
-                    width=48,
-                    height=48,
-                    border_radius=14,
-                    bgcolor=SEED_COLOR,
-                    alignment=ft.Alignment.CENTER,
-                ),
-                ft.Text("Budget", size=fs(13), weight=ft.FontWeight.BOLD),
-                ft.Container(height=8),
-                ft.FloatingActionButton(icon=ft.Icons.ADD, tooltip="Add transaction", on_click=quick_add, mini=True),
-            ],
-            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-            spacing=4,
-        ),
-        trailing=ft.Column(
-            [
-                ft.Row(
-                    [settings_button],
-                    alignment=ft.MainAxisAlignment.CENTER,
-                    spacing=0,
-                ),
-                ft.Text(f"v{__version__}", size=fs(11), color=ft.Colors.ON_SURFACE_VARIANT),
-            ],
-            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-            spacing=2,
-        ),
-        destinations=[
-            ft.NavigationRailDestination(
-                icon=icon,
-                selected_icon=ft.Icon(selected, color=ft.Colors.ON_PRIMARY_CONTAINER),
-                label=label,
+    def commands() -> list[Command]:
+        """Everything the palette can do. Built on demand so labels follow the current state."""
+        dark = page.theme_mode == ft.ThemeMode.DARK
+        found = [
+            Command(
+                f"Go to {label}",
+                f"Ctrl+{index + 1}" if index < RAIL_PAGE_COUNT else "Page",
+                icon,
+                lambda index=index: show_view(index),
             )
-            for label, icon, selected in NAV_ITEMS
-        ],
-        on_change=navigate,
+            for index, (label, icon, _) in enumerate(NAV_ITEMS)
+        ]
+        found += [
+            Command("New transaction…", "Ctrl+N", ft.Icons.ADD, quick_add),
+            Command("Undo last delete", "Ctrl+Z", ft.Icons.UNDO, undo),
+            Command("Import statement…", "Transactions", ft.Icons.UPLOAD_FILE, import_statement),
+            Command("Scan receipt…", "Transactions", ft.Icons.DOCUMENT_SCANNER, scan_receipt),
+            Command(
+                "Convert JMD to USD…",
+                "Currency",
+                ft.Icons.CURRENCY_EXCHANGE,
+                lambda: CurrencyConverterDialog(ctx).open(),
+            ),
+            Command("Backups…", "Data", ft.Icons.BACKUP, lambda: BackupsDialog(ctx).open()),
+            Command("Settings…", "App", ft.Icons.SETTINGS_OUTLINED, choose_settings),
+            Command(
+                "Switch to light mode" if dark else "Switch to dark mode",
+                "Appearance",
+                ft.Icons.LIGHT_MODE if dark else ft.Icons.DARK_MODE,
+                lambda: apply_mode(not dark),
+            ),
+            Command(
+                "Expand navigation" if nav_pinned else "Collapse navigation",
+                "Layout",
+                ft.Icons.MENU_OPEN,
+                toggle_nav,
+            ),
+        ]
+        month = ctx.service.current_month()
+        found += [
+            Command(
+                f"Show {category.name} transactions",
+                "This month",
+                ft.Icons.FILTER_ALT_OUTLINED,
+                lambda category_id=category.id: view_category(category_id, month),
+            )
+            for category in repo.list_categories(TransactionType.EXPENSE)
+        ]
+        return found
+
+    palette = CommandPalette(page, commands)
+
+    def on_keyboard(e: ft.KeyboardEvent) -> None:
+        if palette.is_open:
+            key = (e.key or "").upper()
+            if key in ("ARROW DOWN", "ARROW UP"):
+                palette.move(1 if key == "ARROW DOWN" else -1)
+                page.update()
+            return
+        action = shortcut_action(e.key, ctrl=bool(e.ctrl or e.meta))
+        if action is None or blocking_dialog_open(page):
+            return
+        name, index = action
+        if name == "palette":
+            palette.open()
+        elif name == "add":
+            quick_add()
+        elif name == "undo":
+            undo()
+        else:
+            show_view(index)
+
+    was_narrow = narrow()
+
+    def on_resize(_: ft.Event) -> None:
+        nonlocal was_narrow
+        if narrow() != was_narrow:
+            was_narrow = narrow()
+            render_shell()
+            page.update()
+
+    rail = NavRail(
+        version=__version__,
+        on_select=show_view,
+        on_add=quick_add,
+        on_search=palette.open,
+        on_settings=choose_settings,
+        on_help=lambda: show_view(HELP_INDEX),
+        on_toggle=toggle_nav,
     )
+    render_shell()
 
     def rebuild_views() -> None:
         nonlocal views
         ctx.reset_listeners()
         views = build_views()
-        rail.selected_index = min(rail.selected_index, len(views) - 1)
-        content.content = _pinned_page(views[rail.selected_index].control)
+        render_shell()
         page.update()
 
     def apply_text_scale(scale: float, label: str) -> None:
@@ -442,7 +555,16 @@ def main(page: ft.Page) -> None:
         repo.close()
 
     page.on_disconnect = on_disconnect
-    page.add(ft.Row([rail, ft.VerticalDivider(width=1), content], expand=True, spacing=0))
+    page.on_keyboard_event = on_keyboard
+    page.on_resize = on_resize
+    page.add(
+        ft.Row(
+            [rail.control, ft.VerticalDivider(width=1), content],
+            expand=True,
+            spacing=0,
+            vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+        )
+    )
     auto_backup = page.run_task(auto_backup_task, repo)
     payment_alerts = page.run_task(payment_alert_task, ctx)
     if restore_message:

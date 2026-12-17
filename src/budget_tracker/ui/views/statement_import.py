@@ -1485,6 +1485,25 @@ class ImportResultDialog:
                 ),
             ]
 
+        # An imported row can repeat something typed in earlier under another date or name.
+        # Point at those before the owner corrects the balance to hide them.
+        self.duplicate_count = len(ctx.service.find_duplicates(account_id=account.id))
+        if self.duplicate_count:
+            controls.append(
+                ft.Row(
+                    [
+                        ft.Icon(ft.Icons.CONTENT_COPY, size=fs(18), color=WARNING_COLOR),
+                        ft.Text(
+                            f"{self.duplicate_count} group(s) of possible duplicates in this account. "
+                            "Review them before recording a balance correction.",
+                            size=fs(13),
+                            expand=True,
+                        ),
+                    ],
+                    spacing=8,
+                )
+            )
+
         self.dialog = ft.AlertDialog(
             modal=True,
             title=ft.Text("Import complete"),
@@ -1494,6 +1513,17 @@ class ImportResultDialog:
             ),
             actions=[
                 ft.TextButton(content="Done", on_click=lambda _: ctx.page.pop_dialog()),
+                *(
+                    [
+                        ft.FilledTonalButton(
+                            content="Review duplicates",
+                            icon=ft.Icons.CONTENT_COPY,
+                            on_click=self._review_duplicates,
+                        )
+                    ]
+                    if self.duplicate_count
+                    else []
+                ),
                 ft.FilledButton(
                     content="Check balance",
                     icon=ft.Icons.FACT_CHECK_OUTLINED,
@@ -1505,6 +1535,12 @@ class ImportResultDialog:
 
     def _display(self, cents: int) -> int:
         return -cents if self.is_liability else cents
+
+    def _review_duplicates(self, _: ft.Event) -> None:
+        from .duplicates import DuplicatesDialog
+
+        self.ctx.page.pop_dialog()
+        DuplicatesDialog(self.ctx, account_id=self.account.id).open()
 
     def _check_balance(self, _: ft.Event) -> None:
         from .reconcile import BalanceCheckDialog

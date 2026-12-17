@@ -26,6 +26,7 @@ from .debt_planner import (
     next_month_extra_allocation,
     plan_payoff,
 )
+from .duplicates import DuplicateGroup, find_duplicates as _find_duplicates
 from .formatting import format_money, month_key, shift_month
 from .matching import MatchCandidate, match_candidates as _match_candidates
 from .models import (
@@ -247,6 +248,8 @@ class StatementReminder:
 
 
 ONBOARDING_SETTING = "onboarding"
+DUPLICATES_IGNORED_SETTING = "duplicates_ignored"
+_MAX_IGNORED_DUPLICATES = 500
 _SEEDED_ACCOUNT_NAMES = {"Checking", "Credit Card", "Cash"}
 
 
@@ -301,6 +304,34 @@ class BudgetService:
 
     def dismiss_onboarding(self) -> None:
         self.repo.set_setting(ONBOARDING_SETTING, "done")
+
+    # ---------- duplicates ----------
+    def _ignored_duplicates(self) -> list[str]:
+        try:
+            stored = json.loads(self.repo.get_setting(DUPLICATES_IGNORED_SETTING) or "[]")
+        except ValueError:
+            return []
+        return [item for item in stored if isinstance(item, str)] if isinstance(stored, list) else []
+
+    def find_duplicates(self, *, since: date | None = None, account_id: int | None = None) -> list[DuplicateGroup]:
+        """Entries that were probably recorded twice, leaving out groups the owner dismissed."""
+        transactions = self.repo.list_transactions()
+        if since is not None:
+            transactions = [tx for tx in transactions if tx.occurred_on >= since]
+        return _find_duplicates(
+            transactions, ignored=frozenset(self._ignored_duplicates()), account_id=account_id
+        )
+
+    def ignore_duplicates(self, group: DuplicateGroup) -> None:
+        """Remember that these entries are separate purchases, so the group is not shown again.
+
+        The memory is tied to this exact set of entries: if another matching entry appears
+        later, the larger group is shown.
+        """
+        ignored = self._ignored_duplicates()
+        if group.signature not in ignored:
+            ignored.append(group.signature)
+        self.repo.set_setting(DUPLICATES_IGNORED_SETTING, json.dumps(ignored[-_MAX_IGNORED_DUPLICATES:]))
 
     @staticmethod
     def current_month(today: date | None = None) -> str:

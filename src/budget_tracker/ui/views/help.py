@@ -671,8 +671,12 @@ GUIDE: tuple[HelpSection, ...] = (
                 "Supported statements",
                 "The importer reads US checking and savings statements and Wise USD account "
                 "statements as PDF, PNG or JPEG. Text is taken from the PDF when available; scans "
-                "use the local OCR engine.",
-                ("statement", "import", "pdf", "png", "jpeg", "wise", "ocr"),
+                "use the local OCR engine. After you choose a file, a Reading statement box stays "
+                "up while it is read; scanned pages can take a minute or more. If the file cannot "
+                "be used, a red message at the bottom says why and stays until you close it or "
+                "about ten seconds pass. Nothing is saved before the review.",
+                ("statement", "import", "pdf", "png", "jpeg", "wise", "ocr", "progress", "reading",
+                 "slow", "nothing happens"),
             ),
             HelpTopic(
                 "Review and match",

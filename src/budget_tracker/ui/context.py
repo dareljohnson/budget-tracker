@@ -15,6 +15,7 @@ from .theme import EXPENSE_COLOR, INCOME_COLOR
 # Undo stays available a little longer than its snackbar, then expires, so a later Ctrl+Z
 # cannot bring back something the owner has stopped thinking about.
 UNDO_SECONDS = 8
+ERROR_SECONDS = 10
 UNDO_GRACE_SECONDS = 4
 
 
@@ -57,7 +58,10 @@ class AppContext:
                 content=ft.Text(message, color=ft.Colors.WHITE),
                 bgcolor=EXPENSE_COLOR if error else INCOME_COLOR,
                 behavior=ft.SnackBarBehavior.FLOATING,
-                duration=ft.Duration(seconds=UNDO_SECONDS if action else 3),
+                # An error needs reading, and may arrive after a long wait, so it stays longer
+                # and can be closed by hand.
+                duration=ft.Duration(seconds=UNDO_SECONDS if action else ERROR_SECONDS if error else 3),
+                show_close_icon=error,
                 width=460 if action else 420,
                 action=ft.SnackBarAction(label=action, text_color=ft.Colors.WHITE) if action else None,
                 on_action=(lambda _: on_action()) if action and on_action else None,

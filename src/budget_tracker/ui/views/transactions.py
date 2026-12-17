@@ -25,6 +25,7 @@ from ..components import (
 from ..context import AppContext
 from ..theme import EXPENSE_COLOR, GAP, INCOME_COLOR, fs
 from .currency import CurrencyConverterDialog
+from .duplicates import DuplicatesDialog
 from .receipts import ReceiptAttachmentDialog, ReceiptImportDialog
 from .statement_import import StatementImportDialog, open_imported_statements
 
@@ -93,6 +94,12 @@ class TransactionsView:
                             icon=ft.Icons.HISTORY,
                             tooltip="Undo a statement import",
                             on_click=lambda _: open_imported_statements(self.ctx),
+                        ),
+                        ft.OutlinedButton(
+                            content="Find duplicates",
+                            icon=ft.Icons.CONTENT_COPY,
+                            tooltip="Review entries that were probably recorded twice",
+                            on_click=lambda _: DuplicatesDialog(self.ctx).open(),
                         ),
                         ft.OutlinedButton(
                             content="Export CSV",

@@ -244,6 +244,23 @@ GUIDE: tuple[HelpSection, ...] = (
                 ("split", "categories", "divide", "multiple categories", "parts"),
             ),
             HelpTopic(
+                "Finding duplicates",
+                "Transactions → Find duplicates (or Ctrl+K, then type duplicates) lists entries "
+                "that moved the same amount on the same account within five days of each other. "
+                "That catches a purchase typed in and later imported under another date or name, "
+                "and a transfer also recorded as a card purchase. Groups marked Likely differ in "
+                "type, mix an imported row with one you entered, share a bank reference number, "
+                "or share a date and a similar description; the rest are Possible. Tick the "
+                "copies to remove and choose Remove selected; at least one entry must stay. Undo "
+                "last removal puts them back. Choose Not duplicates for separate purchases and "
+                "that group is not shown again unless another matching entry appears. Nothing is "
+                "removed automatically. Amounts that differ, even by a cent, are not compared. "
+                "After a statement import, the Import complete box offers Review duplicates when "
+                "that account has any.",
+                ("duplicate", "duplicates", "double", "twice", "recorded twice", "find duplicates",
+                 "clean up", "reconcile"),
+            ),
+            HelpTopic(
                 "Search and filters",
                 "The Transactions search and the Type, Account, Category and Month filters stay "
                 "pinned above the scrolling list. Search matches the description, category or "
@@ -682,7 +699,9 @@ GUIDE: tuple[HelpSection, ...] = (
                 "Review and match",
                 "The importer checks the statement's own totals or running balance, then shows a "
                 "review. Rows with an existing matching transaction can be marked already "
-                "recorded. Importing also records a reconciliation at the ending balance.",
+                "recorded. Importing also records a reconciliation at the ending balance. If the "
+                "account then holds possible duplicates, Import complete offers Review duplicates; "
+                "check those before recording a balance correction, which would only hide them.",
                 ("statement", "review", "duplicate", "match", "reconciliation"),
             ),
         ),

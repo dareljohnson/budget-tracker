@@ -47,6 +47,7 @@ from .ui.views.categories import CategoriesView
 from .ui.views.currency import CurrencyConverterDialog
 from .ui.views.dashboard import DashboardView
 from .ui.views.debts import DebtsView
+from .ui.views.duplicates import DuplicatesDialog
 from .ui.views.goals import GoalsView
 from .ui.views.help import HelpView
 from .ui.views.reports import ReportsView
@@ -466,6 +467,12 @@ def main(page: ft.Page) -> None:
                 "Currency",
                 ft.Icons.CURRENCY_EXCHANGE,
                 lambda: CurrencyConverterDialog(ctx).open(),
+            ),
+            Command(
+                "Find duplicates…",
+                "Transactions",
+                ft.Icons.CONTENT_COPY,
+                lambda: DuplicatesDialog(ctx).open(),
             ),
             Command("Backups…", "Data", ft.Icons.BACKUP, lambda: BackupsDialog(ctx).open()),
             Command("Settings…", "App", ft.Icons.SETTINGS_OUTLINED, choose_settings),

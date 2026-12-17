@@ -351,35 +351,88 @@ class StatementImportDialog:
             return
         self._path = Path(chosen.path)
 
-        # Parsing needs an account for duplicate detection. Parsing once with a provisional
-        # account reveals the statement's account digits, which then select the real account.
+        # Reading can take a minute when pages need OCR, so say what is happening meanwhile.
+        progress = self._show_progress()
         try:
-            preview = await asyncio.to_thread(
-                self.ctx.service.prepare_import, self._path, self._import_accounts[0].id
-            )
+            preview = await self._read_statement()
         except (StatementValidationError, UnsupportedStatementError, StatementReadError, OSError,
                 RepositoryError) as exc:
+            self._hide_progress(progress)
             _notify_parse_error(self.ctx, exc)
             self._finish()
             return
+        except BaseException:
+            # Never leave the progress dialog up or the Import button disabled.
+            self._hide_progress(progress)
+            self._finish()
+            raise
+        self._hide_progress(progress)
+        self._install_preview(preview)
+        self.ctx.page.show_dialog(self.dialog)
 
-        matched = self.ctx.service.match_account(
-            preview.statement.account_last4, asset_only=True
+    async def _read_statement(self) -> ImportPreview:
+        """Parse the chosen file and match it to the account its digits belong to.
+
+        Parsing needs an account for duplicate detection. Parsing once with a provisional
+        account reveals the statement's account digits, which then select the real account.
+        """
+        preview = await asyncio.to_thread(
+            self.ctx.service.prepare_import, self._path, self._import_accounts[0].id
         )
+        matched = self.ctx.service.match_account(preview.statement.account_last4, asset_only=True)
         if matched is not None:
             self.account.value = str(matched.id)
             if matched.id != preview.account_id:
-                try:
-                    preview = await asyncio.to_thread(
-                        self.ctx.service.prepare_import, self._path, matched.id
-                    )
-                except (StatementValidationError, UnsupportedStatementError, StatementReadError, OSError,
-                        RepositoryError) as exc:
-                    _notify_parse_error(self.ctx, exc)
-                    self._finish()
-                    return
-        self._install_preview(preview)
-        self.ctx.page.show_dialog(self.dialog)
+                preview = await asyncio.to_thread(self.ctx.service.prepare_import, self._path, matched.id)
+        return preview
+
+    def _show_progress(self) -> ft.AlertDialog:
+        progress = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Reading statement"),
+            content=ft.Container(
+                width=420,
+                content=ft.Column(
+                    [
+                        ft.Row(
+                            [
+                                ft.ProgressRing(width=28, height=28, stroke_width=3),
+                                ft.Text(
+                                    self._path.name,
+                                    weight=ft.FontWeight.W_600,
+                                    expand=True,
+                                    max_lines=2,
+                                    overflow=ft.TextOverflow.ELLIPSIS,
+                                ),
+                            ],
+                            spacing=16,
+                        ),
+                        ft.Text(
+                            "Reading the file and checking it against the statement's own totals. "
+                            "Scanned pages are read with OCR and can take a minute or more. "
+                            "Nothing is saved until you review it.",
+                            size=fs(13),
+                            color=ft.Colors.ON_SURFACE_VARIANT,
+                        ),
+                    ],
+                    spacing=16,
+                    tight=True,
+                ),
+            ),
+        )
+        self.ctx.page.show_dialog(progress)
+        return progress
+
+    @staticmethod
+    def _hide_progress(progress: ft.AlertDialog) -> None:
+        """Close the progress dialog itself, whatever else has been opened above it."""
+        if progress.open:
+            progress.open = False
+            try:
+                progress.update()
+            except RuntimeError:
+                # Direct tests show dialogs through a stub page; the flag still matters.
+                pass
 
     # ---------- preview ----------
     def _install_preview(self, preview: ImportPreview) -> None:

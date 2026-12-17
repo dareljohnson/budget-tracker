@@ -33,6 +33,30 @@ _MAX_OCR_PAGES = 20
 
 
 def _parse_adapters(words: list[Word], *, source: str = "text") -> ParsedStatement:
+    """Parse a Wise statement with the Wise adapter; anything else with the bank adapters.
+
+    "Wise US Inc." is also a merchant name, so a bank statement that merely lists a payment to
+    Wise looks like a Wise statement at first. When the Wise adapter refuses such a document,
+    the bank adapters get it, and the Wise error is reported only if they refuse it too and
+    the document does not claim to be from Regions.
+    """
+    lines = group_lines(words)
+    if not claims_wise(lines):
+        return _parse_bank(words, lines, source)
+    try:
+        return replace(parse_wise(words), source=source)
+    except (UnsupportedStatementError, StatementValidationError) as wise_error:
+        try:
+            return _parse_bank(words, lines, source)
+        except (UnsupportedStatementError, StatementValidationError) as bank_error:
+            raise (bank_error if _claims_regions(lines) else wise_error) from None
+
+
+def _claims_regions(lines: list[list[Word]]) -> bool:
+    return any("REGIONS BANK" in collapsed(line).upper() for line in lines)
+
+
+def _parse_bank(words: list[Word], lines: list[list[Word]], source: str) -> ParsedStatement:
     """Parse with the Regions adapter first, then the generic parser.
 
     The generic parser also validates the Regions parser's own totals, so a document whose
@@ -43,22 +67,7 @@ def _parse_adapters(words: list[Word], *, source: str = "text") -> ParsedStateme
     OCR-produced tokens are already separator-normalized by :func:`ocr.ocr_images`; text-layer
     words reach the adapters untouched.
     """
-    lines = group_lines(words)
-    if claims_wise(lines):
-        try:
-            return replace(parse_wise(words), source=source)
-        except UnsupportedStatementError as wise_error:
-            try:
-                return parse_generic(words, source=source)
-            except (UnsupportedStatementError, StatementValidationError):
-                raise wise_error from None
-        except StatementValidationError as wise_error:
-            try:
-                return parse_generic(words, source=source)
-            except (UnsupportedStatementError, StatementValidationError):
-                raise wise_error from None
-
-    claimed_regions = any("REGIONS BANK" in collapsed(line).upper() for line in lines)
+    claimed_regions = _claims_regions(lines)
     try:
         return replace(parse_statement(words), source=source)
     except UnsupportedStatementError as adapter_error:

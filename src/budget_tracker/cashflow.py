@@ -36,6 +36,10 @@ _TRANSFER_KINDS = frozenset({"minimum"})
 _ONE_DAY = timedelta(days=1)
 _RECHECK_DAYS = (30, 60, 90)
 _MAX_DAY_SPAN = 1
+# A scheduled paycheck is an estimate: the real deposit often differs by cents, or by a little
+# more when hours or deductions change. A recorded income within this share of the scheduled
+# amount is that paycheck, so it is not projected a second time. Bills still match exactly.
+_INCOME_TOLERANCE = 0.05
 _FULL_HORIZON = 90
 
 
@@ -549,7 +553,8 @@ def _deduplicate(
 
     Matching is deliberately strict: income cancels only scheduled income, an expense cancels only
     a regular bill, and a transfer cancels only a card minimum for the account it pays. A refund
-    cancels nothing scheduled. A transfer dated today is already inside the starting balances and
+    cancels nothing scheduled. Amounts must be equal, except that income may differ from its
+    schedule by up to :data:`_INCOME_TOLERANCE`. A transfer dated today is already inside the starting balances and
     inside the minimum's paid amount, so it never cancels anything again.
     """
     consumed: set[int] = set()
@@ -584,6 +589,7 @@ def _find_transaction_match(
             _INCOME_KINDS,
             amount,
             required_counter=None,
+            tolerance=_INCOME_TOLERANCE,
         )
     if transaction.type is TransactionType.EXPENSE:
         return _find_match(
@@ -621,9 +627,10 @@ def _find_match(
     amount: int,
     *,
     required_counter: int | None,
+    tolerance: float = 0.0,
 ) -> int | None:
     best: int | None = None
-    best_key: tuple[int, int] | None = None
+    best_key: tuple[int, int, int] | None = None
     for index, event in enumerate(scheduled):
         if index in consumed:
             continue
@@ -631,15 +638,17 @@ def _find_match(
             continue
         if required_counter is not None and event.counter_account_id != required_counter:
             continue
-        expected = amount if event.kind in INFLOW_KINDS else -amount
-        if event.amount_cents != expected:
+        if (event.amount_cents > 0) != (event.kind in INFLOW_KINDS):
+            continue
+        difference = abs(abs(event.amount_cents) - amount)
+        if difference > int(abs(event.amount_cents) * tolerance):
             continue
         span = abs((event.date - occurred_on).days)
         if span > _MAX_DAY_SPAN:
             continue
         # Prefer the occurrence on the transaction's own date over one a day away, so a transfer
-        # never cancels the wrong neighbour.
-        key = (span, index)
+        # never cancels the wrong neighbour; then the closest amount.
+        key = (span, difference, index)
         if best_key is None or key < best_key:
             best, best_key = index, key
     return best

@@ -645,8 +645,15 @@ GUIDE: tuple[HelpSection, ...] = (
                 "Cash-flow forecast",
                 "The forecast projects liquid balances for the next 30, 60 or 90 days using bills, "
                 "scheduled income and recent spending. Only liquid accounts count. The income plan "
-                "lists scheduled income and where it lands.",
-                ("cash flow", "forecast", "income plan", "liquid", "30 60 90"),
+                "lists scheduled income and where it lands. The projected balance starts from "
+                "today's liquid total and then applies what is still to come, so tomorrow's figure "
+                "differs from your account balances by today's unpaid bills and tomorrow's bills "
+                "and income. A paycheck you have already recorded is not projected again when it "
+                "lands in the same account within a day of its scheduled date and within 5% of "
+                "the scheduled amount. A bill is cancelled only by an expense of exactly its "
+                "amount, or by Mark paid.",
+                ("cash flow", "forecast", "income plan", "liquid", "30 60 90", "projected",
+                 "paycheck", "double", "counted twice"),
             ),
         ),
     ),

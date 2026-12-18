@@ -788,6 +788,49 @@ class TestDeduplication(unittest.TestCase):
             [("income", 100_000), ("refund", 100_000)],
         )
 
+    def test_a_paycheck_recorded_a_day_early_and_a_cent_off_is_not_projected_again(self):
+        s = schedule(name="Pay", amount_cents=332_583, next_date=TODAY + timedelta(days=1))
+        recorded = transaction(
+            amount_cents=332_584, type_=TransactionType.INCOME, occurred_on=TODAY, description="M3 PAYROLL"
+        )
+        result = run(incomes=[s], transactions=[recorded], horizon_days=5)
+
+        # Today's deposit is already in the starting balance; tomorrow's scheduled copy is cancelled.
+        self.assertEqual([event for event in result.events if event.kind == "income"], [])
+        self.assertEqual({point.balance_cents for point in result.points}, {result.starting_cents})
+
+    def test_income_far_from_the_scheduled_amount_does_not_cancel_the_paycheck(self):
+        s = schedule(name="Pay", amount_cents=332_583, next_date=TODAY + timedelta(days=1))
+        bonus = transaction(
+            amount_cents=65_360, type_=TransactionType.INCOME, occurred_on=TODAY, description="Bonus"
+        )
+        result = run(incomes=[s], transactions=[bonus], horizon_days=5)
+
+        self.assertEqual(
+            [(event.kind, event.amount_cents) for event in result.events if event.kind == "income"],
+            [("income", 332_583)],
+        )
+
+    def test_income_tolerance_is_five_percent_and_prefers_the_closest_amount(self):
+        s = schedule(name="Pay", amount_cents=100_000, next_date=TODAY + timedelta(days=1))
+        inside = transaction(amount_cents=95_000, type_=TransactionType.INCOME, occurred_on=TODAY + timedelta(days=1))
+        outside = transaction(amount_cents=94_999, type_=TransactionType.INCOME, occurred_on=TODAY + timedelta(days=1))
+
+        cancelled = run(incomes=[s], transactions=[inside], horizon_days=5)
+        kept = run(incomes=[s], transactions=[outside], horizon_days=5)
+
+        self.assertEqual([e.amount_cents for e in cancelled.events if e.kind == "income"], [95_000])
+        self.assertEqual([e.amount_cents for e in kept.events if e.kind == "income"], [94_999, 100_000])
+
+    def test_a_bill_still_needs_the_exact_amount_to_cancel(self):
+        b = bill(name="Rent", amount_cents=10_000, frequency=BillFrequency.ONCE, next_due=TODAY + timedelta(days=2))
+        near = transaction(
+            amount_cents=10_001, type_=TransactionType.EXPENSE, occurred_on=TODAY + timedelta(days=2)
+        )
+        result = run(bills=[ForecastBill(b, 10_000)], transactions=[near], horizon_days=5)
+
+        self.assertEqual(sorted(event.amount_cents for event in result.events), [-10_001, -10_000])
+
     def test_card_payment_dedup_uses_the_transfer_target_not_list_order(self):
         bill_a = bill(
             name="Card A payment",
